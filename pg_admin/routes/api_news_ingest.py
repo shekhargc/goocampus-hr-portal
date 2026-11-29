@@ -752,7 +752,7 @@ def api_seatmatrix_dump():
                 d = _srk.rankings_data(conn, auth, sp, sel)
             return jsonify({'ok': True, 'data': d})
         if (request.args.get('resget') or '').startswith(('/api/pg/results', '/api/pg/predictor', '/api/pg/cutoff-explorer',
-                                                         '/api/pg/fees', '/api/pg/rankings')):   # read-only API check (2026-11-11/29)
+                                                         '/api/pg/fees', '/api/pg/rankings', '/api/pg/seat-matrix/facets')):   # read-only API check (2026-11-11/29)
             from flask import current_app
             qs = {k: v for k, v in request.args.items() if k not in ('resget', 'n')}
             with current_app.test_client() as tc:
