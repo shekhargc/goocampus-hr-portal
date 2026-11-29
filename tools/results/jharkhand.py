@@ -28,6 +28,9 @@ SHEET = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pg
 HEAD = ['Sl. No.', 'App. No.', 'Roll No.', 'Name of the Candidate', 'Gender', 'D.O.B.', 'Category', 'Is EWS', 'Is PWD',
         'DisabilityType', 'Incentive %', 'CML Rank', 'Category Rank', 'EWS Rank', 'PTG Rank', 'D.Q. Rank',
         'Allotted Institute', 'Allotted Course', 'Seat Opted Category', 'Roster Point']
+HEAD_R2 = ['Sl. No.', 'App. No.', 'Roll No.', 'Name of the Candidate', 'Gender', 'D.O.B.', 'Category', 'CML Rank',
+           'Category Rank', 'EWS Rank', 'PTG Rank', 'PWD Rank', 'Allotted Institute', 'Allotted Course', 'Roster Point',
+           'Seat Opted Category', 'Previous Allotted Institute', 'Previous Allotted Course']   # 2nd round (26.11.2026)
 COLLEGES = {  # printed institute → standard name (same as the 2026 seat matrix / 2025 cut-offs)
     'Rajendra Institute of Medical Sciences, Ranchi': 'Rajendra Institute of Medical Sciences, Ranchi',
     'Mahatma Gandhi Memorial Medical College, Jamshedpur': 'Mahatma Gandhi Memorial Medical College, Jamshedpur',
@@ -42,6 +45,7 @@ COURSES = {  # printed course → (approved course name, section)
     'M.D./ M.S. (Obs. & Gynae.)': ('MS - Obstetrics and Gynaecology', 'mdms'),
     'M.S. (Ophthalmology) EYE': ('MS - Ophthalmology', 'mdms'), 'M.S. (ENT)': ('MS - ENT (Otorhinolaryngology)', 'mdms'),
     'M.S. (Otorhinolaryngology) ENT': ('MS - ENT (Otorhinolaryngology)', 'mdms'),
+    'M.S. (Otorhinolaryngology) E NT': ('MS - ENT (Otorhinolaryngology)', 'mdms'),
     'M.D. (Derm., Ven. & Leprosy)': ('MD - Dermatology', 'mdms'), 'M.D. (Anesthesiology)': ('MD - Anaesthesiology', 'mdms'),
     'M.D. (Radio-Diagnosis)': ('MD - Radio-Diagnosis', 'mdms'),
     'M.D. (Community Medicine)': ('MD - Social & Preventive Medicine / Community Medicine', 'mdms'),
@@ -64,18 +68,24 @@ clean = lambda s: re.sub(r'\s+', ' ', (s or '').replace('\n', ' ')).strip()
 doc = fitz.open(PDF)
 cd = re.match(r'D:(\d{4})(\d{2})(\d{2})', doc.metadata.get('creationDate') or '')
 published = f'{cd.group(1)}-{cd.group(2)}-{cd.group(3)}' if cd else ''
-lines = []
+lines, r2 = [], False
 for pg in doc:
     for tb in pg.find_tables().tables:
         for r in tb.extract():
             c = [clean(x) for x in r]
             if c[0] == 'Sl. No.':
-                if c != HEAD:
+                if c == HEAD_R2:
+                    r2 = True
+                elif c != HEAD:
                     raise SystemExit(f'p{pg.number + 1}: column headings changed: {c}')
                 continue
+            if r2:                    # 2nd-round layout -> the Round 1 column positions + previous seat at 20, 21
+                if len(c) != len(HEAD_R2):
+                    raise SystemExit(f'p{pg.number + 1}: {len(c)} columns')
+                c = c[:7] + ['', '', '', ''] + [c[7], c[8], c[9], c[10], c[11], c[12], c[13], c[15], c[14], c[16], c[17]]
             if not c[0].isdigit():
                 raise SystemExit(f'p{pg.number + 1}: a line without a serial number')
-            if len(c) != len(HEAD):
+            if len(c) != len(HEAD) + (2 if r2 else 0):
                 raise SystemExit(f'p{pg.number + 1}: {len(c)} columns')
             c[1] = c[3] = c[4] = c[5] = ''                     # app no, name, gender, DOB — never kept
             lines.append(c)
@@ -112,7 +122,19 @@ for c in lines:
     ai = nbems.get(roll)
     ver['AIR found in NBEMS by roll' if ai else 'AIR NOT found in NBEMS'] += 1
     cand = ccat + ('/EWS' if ews == 'YES' else '') + ('/PwD' if pwd == 'YES' else '')
-    rows.append({'sno': int(sno), 'rank': int(cml), 'rank_ai': int(ai) if ai else None,
+    extra = {}
+    if r2:
+        pi, pc = c[20], c[21]
+        if not pi and not pc:
+            extra = {'round_status': 'fresh'}; ver['fresh (no previous seat printed)'] += 1
+        elif pi in COLLEGES and pc in COURSES:
+            same = (pi, pc) == (inst, course_raw)
+            extra = {'round_status': 'retained' if same else 'upgraded', 'prev_institute_raw': pi,
+                     'prev_course_raw': pc, 'prev_course': COURSES[pc][0]}
+            ver['retained (same seat printed as previous)' if same else 'upgraded (previous seat printed)'] += 1
+        else:
+            unknown['previous seat: ' + pi + ' | ' + pc] += 1; continue
+    rows.append({**extra, 'sno': int(sno), 'rank': int(cml), 'rank_ai': int(ai) if ai else None,
                  'quota_raw': '', 'quota': quota, 'institute_raw': inst, 'institute': college,
                  'course_raw': course_raw, 'course': course, 'section': section,
                  'allotted_category': CATEGORY[seat_cat], 'allotted_category_raw': seat_cat,

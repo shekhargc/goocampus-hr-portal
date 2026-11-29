@@ -2,6 +2,8 @@
 POST /api/pg/results/ingest. Authority `dme_tripura`.
 
 Usage: /usr/bin/python3 tripura.py <allotment.pdf> <out.json> --merit <dme_tripura merit rows.json> [--revised]
+       [--prev <loaded Round 1 rows.json>]   (Round 2, 27.11.2026: Allotment Status Retain / Upgraded / Fresh;
+       --merit = the Round 2 merit list, rank = its Common Merit Rank)
 
 Page 1 = notice ("Provisional Revised Allotment of Round-1 of Tripura Postgraduate Medical counselling 2026", 16.11.2026).
 Pages 2.. = one 13-column table: Sr No, NEET Roll No, Name, NEET Marks, Marks after Incentives, Category, Sub Category,
@@ -38,6 +40,8 @@ COURSES = {
     'M.S. (OPHTHALMOLOGY)': ('MS - Ophthalmology', 'mdms'), 'M.S. (E.N.T.)': ('MS - ENT (Otorhinolaryngology)', 'mdms'),
     'M.D. (BIOCHEMISTRY)': ('MD - Biochemistry', 'mdms'), 'M.D. (PHYSIOLOGY)': ('MD - Physiology', 'mdms'),
     'M.D. (FORENSIC MEDICINE)': ('MD - Forensic Medicine', 'mdms'), 'M.D. (ANATOMY)': ('MD/MS - Anatomy', 'mdms'),
+    'M.D. (DERM.,VENE. AND LEPROSY)/ (DERMATOLOGY)/(SKIN AND VENEREAL DISEASES)/(VENEREOLOGY)': ('MD - Dermatology', 'mdms'),
+    'M.D. (PHYSICAL MED. AND REHABILITATION)': ('MD - Physical Medicine and Rehabilitation', 'mdms'),   # Round 2
     'M.D. (MICROBIOLOGY)': ('MD - Microbiology', 'mdms'), 'M.D. (DERMATOLOGY , VENEREOLOGY AND LEPROSY)': ('MD - Dermatology', 'mdms'),
     '(NBEMS-DIPLOMA) OBSTETRICS AND GYNAECOLOGY': ('Diploma in Obstetrics and Gynaecology', 'diploma'),
     '(NBEMS-DIPLOMA) PAEDIATRICS': ('Diploma in Child Health / Paediatrics', 'diploma'),
@@ -57,19 +61,27 @@ def main():
     if '--merit' not in a:
         raise SystemExit(__doc__)
     i = a.index('--merit'); merit = json.load(open(a[i + 1])); del a[i:i + 2]
+    prev = None
+    if '--prev' in a:
+        i = a.index('--prev'); prev = {int(x['rank_ai']): x for x in json.load(open(a[i + 1]))['rows'] if x.get('rank_ai')}; del a[i:i + 2]
     pdf, out = a
     approved = {c['course'] for c in json.load(open(SHEET))['courses']}
     assert {v[0] for v in COURSES.values() if v[1] != 'dnb'} <= approved
     by_roll = {r['roll']: r for r in merit['rows']}
     d = fitz.open(pdf)
     t0 = ' '.join(d[0].get_text().split())
-    m = re.search(r'Provisional (Revised )?[Aa]llotment of Round-1 of Tripura Postgraduate Medical counselling 2026', t0)
+    m = re.search(r'Provisional (Revised )?[Aa]llotment of Round-([12]) of Tripura Postgraduate Medical [Cc]ounselling 2026', t0)
     md = re.search(r'Dated-\s*(\d{1,2})(?:st|nd|rd|th)? (\w+) (\d{4})', t0)
     if not m or not md:
         raise SystemExit('notice changed')
     mon = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october',
            'november', 'december'].index(md.group(2).lower()) + 1
     date = f'{md.group(3)}-{mon:02d}-{int(md.group(1)):02d}'
+    rnd = int(m.group(2))
+    if (rnd == 2) != (prev is not None):
+        raise SystemExit('Round 2 list needs --prev (and only it)')
+    STAT = {'Fresh': 'fresh'} if rnd == 1 else {'Fresh': 'fresh', 'Retain': 'retained', 'Upgraded': 'upgraded'}
+    link = collections.Counter()
     rows, srs, text_rolls = [], [], 0
     for p in d:
         text_rolls += len(re.findall(r'(?<!\d)2666\d{7}(?!\d)', p.get_text()))
@@ -84,14 +96,24 @@ def main():
                 if not ROLL.match(c[1]):
                     raise SystemExit(f'{where}: row shape')
                 if (c[5] not in CCAT or c[6] not in SUB or c[7] not in ('Tripura', 'Others') or c[8] not in CATS
-                        or c[9] not in SUB or c[10] not in INST or c[11] not in COURSES or c[12] != 'Fresh'):
+                        or c[9] not in SUB or c[10] not in INST or c[11] not in COURSES or c[12] not in STAT):
                     raise SystemExit(f'{where}: unknown value [{c[5]}|{c[6]}|{c[7]}|{c[8]}|{c[9]}|{c[10]}|{c[11]}|{c[12]}]')
                 mr = by_roll.get(c[1])
-                if mr is None or abs(float(mr['score']) - float(c[4])) > 0.01:
-                    raise SystemExit(f'{where}: not in the merit list with the same marks after incentives')
+                if mr is None or (mr.get('score') is not None and abs(float(mr['score']) - float(c[4])) > 0.01) \
+                        or (mr.get('score') is None and abs(float(mr['neet_marks']) - float(c[3])) > 0.01):
+                    raise SystemExit(f'{where}: not in the merit list with the same marks')
+                extra = {}
+                if rnd == 2:
+                    rs = STAT[c[12]]; pv = prev.get(int(mr['air']))
+                    extra = {'round_status': rs, 'round_status_raw': c[12]}
+                    same = bool(pv) and (pv['institute_raw'], pv['course_raw']) == (c[10], c[11])
+                    if rs == 'upgraded' and pv:
+                        extra.update(prev_institute_raw=pv['institute_raw'], prev_course_raw=pv['course_raw'],
+                                     prev_course=pv['course'], prev_quota_raw=pv['quota_raw'], prev_quota=pv['quota'])
+                    link[f'{rs} · ' + ('same seat as loaded Round 1' if same else 'other Round 1 seat' if pv else 'no Round 1 seat')] += 1
                 course, section = COURSES[c[11]]
                 srs.append(int(c[0]))
-                rows.append({'sno': int(c[0]), 'rank': mr['state_rank'], 'rank_ai': mr['air'], 'quota_raw': '',
+                rows.append({**extra, 'sno': int(c[0]), 'rank': mr['state_rank'], 'rank_ai': mr['air'], 'quota_raw': '',
                              'quota': INST[c[10]], 'institute_raw': c[10], 'course_raw': c[11], 'course': course,
                              'section': section, 'allotted_category': c[8] + SUB[c[9]],
                              'allotted_category_raw': ' / '.join(x for x in (c[8], c[9]) if x),
@@ -100,22 +122,27 @@ def main():
                                                               f'Status: {c[12]}') if x)})
     if srs != list(range(1, len(srs) + 1)) or text_rolls != len(rows):
         raise SystemExit(f'Sr No not 1..n or rolls in text {text_rolls} != rows {len(rows)}')
-    if len({r['rank'] for r in rows}) != len(rows):
+    if len({r['rank'] for r in rows if r['rank'] is not None}) != len([r for r in rows if r['rank'] is not None]):
         raise SystemExit('duplicate merit rank')
     checks = {'pages': d.page_count, 'rows': len(rows), 'rolls_in_pdf_text': text_rolls, 'notice_date': date,
-              'revised': bool(m.group(1)),
+              'revised': bool(m.group(1)), 'round': rnd, 'link_to_round_1': dict(link),
               'by_quota': dict(collections.Counter(r['quota'] for r in rows).most_common()),
               'by_category': dict(collections.Counter(r['allotted_category'] for r in rows).most_common()),
               'by_institute': dict(collections.Counter(r['institute_raw'] for r in rows).most_common()),
               'by_section': dict(collections.Counter(r['section'] for r in rows).most_common()),
               'merit_found_marks_agree': len(rows),
-              'rank': [min(r['rank'] for r in rows), max(r['rank'] for r in rows)],
+              'rank': [min(r['rank'] for r in rows if r['rank']), max(r['rank'] for r in rows if r['rank'])],
               'rank_ai': [min(r['rank_ai'] for r in rows), max(r['rank_ai'] for r in rows)]}
     word = 'Provisional Revised' if m.group(1) else 'Provisional'
-    body = {'authority_code': 'dme_tripura', 'round': 'Round 1', 'round_order': 1, 'status': 'provisional',
-            'title': f'Tripura PG Medical Counselling 2026 — {word} Allotment, Round 1',
+    body = {'authority_code': 'dme_tripura', 'round': f'Round {rnd}', 'round_order': rnd, 'status': 'provisional',
+            'title': f'Tripura PG Medical Counselling 2026 — {word} Allotment, Round {rnd}',
             'published_on': date, 'source_file_name': os.path.basename(pdf),
-            'notes': (f'TRMCC / DME Tripura Round-1 {word.lower()} allotment (16.11.2026; report to DME by 19.11.2026 5 PM). '
+            'notes': (f'TRMCC / DME Tripura Round-2 {word.lower()} allotment ({date}; admission closes 30.11.2026 5 PM). '
+                      'rank = Common Merit Rank of the Round-2 merit list (26.11.2026), rank_ai = its NEET AIR (in-service-only '
+                      'candidates: no common rank). Allotment Status Retain / Upgraded / Fresh -> round_status (upgraded: '
+                      'previous seat from the loaded Round 1 list by AIR). quota by institute (TMC = Open Quota, rest = '
+                      'State Quota, as 2025). No names or roll numbers stored.') if rnd == 2 else
+                     (f'TRMCC / DME Tripura Round-1 {word.lower()} allotment (16.11.2026; report to DME by 19.11.2026 5 PM). '
                       'rank = Sl no in the Round-1 provisional merit list (11.11.2026, corrigendum 12.11), rank_ai = its '
                       'NEET AIR; marks after incentives agree for every row. quota by institute (TMC = Open Quota, rest = '
                       'State Quota, as 2025). No names or roll numbers stored.'),

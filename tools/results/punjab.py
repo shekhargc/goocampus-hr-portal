@@ -23,7 +23,7 @@ import fitz
 
 args = sys.argv[1:]
 opt = {'--round': '1', '--status': 'provisional'}
-for f in ('--merit', '--nri', '--nbems', '--round', '--status'):
+for f in ('--merit', '--nri', '--nbems', '--round', '--status', '--prev'):
     if f in args:
         i = args.index(f); opt[f] = args[i + 1]; del args[i:i + 2]
 if len(args) != 2 or '--merit' not in opt:
@@ -36,6 +36,9 @@ SHEET = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pg
 
 HEAD = ['M No', 'Regn No.', 'NEET PG Rollno', 'NAME', 'Category', 'University from where passed MBBS',
         'Allotted College', 'Allotted Branch', 'Allotted Quota', 'Allotted Category']
+HEAD_R2 = ['MNo', 'Sr', 'Rollno', 'name', 'Categories', 'University from where passed MBBS', 'Allotted College',
+           'Allotted Branch', 'University Quota', 'Allotted Category', 'Shifted College', 'Shifted Branch', 'Shifted Quota',
+           'Shited category', 'Remarks']   # Round 2 (26/27.11.2026): Allotted = the Round 2 seat, Shifted = the seat held before
 CATEGORY = {'IP': 'IP', 'General Category': 'General', 'Backward Classes': 'BC', 'Scheduled Caste': 'SC',
             'EWS (IP)': 'EWS-IP', 'Christian': 'Minority', 'NRI': 'NRI',
             'Persons with Disability': 'PWD'}                    # revised R1 list (03.11.2026); 2025 spelling PWD
@@ -118,6 +121,12 @@ nbems = {}
 if '--nbems' in opt:
     nbems = {str(x['roll']): x.get('air') for x in json.load(open(opt['--nbems']))}
 
+prev = collections.defaultdict(list)            # Round 2: the loaded Round 1 rows by AIR
+if '--prev' in opt:
+    for x in json.load(open(opt['--prev']))['rows']:
+        if x.get('rank_ai'):
+            prev[int(x['rank_ai'])].append(x)
+norm_ = lambda v: re.sub(r'\s+', '', v or '').lower()
 doc = fitz.open(PDF)
 rows, unknown, ver = [], collections.Counter(), collections.Counter()
 heads = 0
@@ -125,8 +134,17 @@ for pg in doc:
     for tb in pg.find_tables().tables:
         for r in tb.extract():
             c = [clean(v) for v in r]
-            if len(c) != 10:
+            if len(c) == 15 and ROUND >= 2:
+                if c[0] == 'MNo':
+                    if [norm_(v) for v in c] != [norm_(v) for v in HEAD_R2]:
+                        raise SystemExit(f'column headings changed: {c}')
+                    heads += 1
+                    continue
+                shifted = c[10:14]; remark_r2 = c[14]; c = c[:10]
+            elif len(c) != 10:
                 raise SystemExit(f'expected 10 columns, got {len(c)}')
+            else:
+                shifted, remark_r2 = None, ''
             if c[0] == 'M No' or c[0].startswith('M No'):
                 if c[:4] != HEAD[:4] and not c[0].startswith('M No Regn'):
                     raise SystemExit(f'column headings changed: {c}')
@@ -149,7 +167,9 @@ for pg in doc:
                 unknown[f'quota: {fam or "-"} | {quota_raw}'] += 1; continue
             if acat_raw not in CATEGORY:
                 unknown['allotted category: ' + acat_raw] += 1; continue
-            if ccat not in CAND_CAT:
+            if '/' in ccat:          # Round 2 prints combined categories ('BC/General', 'General/EW S')
+                ccat = '/'.join(v.replace(' ', '') for v in ccat.split('/'))
+            if not set(ccat.split('/')) <= CAND_CAT:
                 unknown['candidate category: ' + ccat] += 1
             m, nri_no = merit.get(roll), ''
             if mno:
@@ -175,7 +195,32 @@ for pg in doc:
                 ai = ai or nbems[roll]
             if not ai:
                 ver['no AIR found'] += 1
-            rows.append({'sno': len(rows) + 1, 'rank': rank, 'rank_ai': int(ai) if ai else None,
+            extra = {}
+            if shifted is not None:
+                if not ai:
+                    raise SystemExit('Round 2 line without AIR — cannot link to Round 1')
+                pv = prev.get(int(ai)) or []
+                if any(shifted):
+                    pcourse, _ = course_of(shifted[1])
+                    pq = QUOTA.get((family(shifted[0]), shifted[2]))
+                    if not pcourse or not pq:
+                        unknown[f'shifted seat: {shifted[0]} | {shifted[1]} | {shifted[2]}'] += 1; continue
+                    extra = {'round_status': 'upgraded', 'prev_institute_raw': shifted[0], 'prev_course_raw': shifted[1],
+                             'prev_course': pcourse, 'prev_quota_raw': shifted[2], 'prev_quota': pq}
+                    same1 = any((norm_(x['institute_raw']), norm_(x['course_raw'])) == (norm_(shifted[0]), norm_(shifted[1])) for x in pv)
+                    ver['upgraded — shifted from = loaded Round 1 seat' if same1 else
+                        'upgraded — shifted from a seat NOT in loaded Round 1' if pv else 'upgraded — no Round 1 row loaded'] += 1
+                elif pv and any((norm_(x['institute_raw']), norm_(x['course_raw']), x['quota']) == (norm_(college), norm_(branch), q) for x in pv):
+                    extra = {'round_status': 'retained'}; ver['retained (same seat as loaded Round 1, no shift printed)'] += 1
+                elif pv:             # held a Round 1 seat but BFUHS prints no shift (resigned / did not join): as printed
+                    extra = {'round_status': 'fresh'}
+                    nri_no = (nri_no + '; ' if nri_no else '') + 'held a Round 1 seat (not printed as shifted)'
+                    ver['fresh — held another Round 1 seat, no shift printed'] += 1
+                else:
+                    extra = {'round_status': 'fresh'}; ver['fresh (no Round 1 seat)'] += 1
+                if remark_r2:
+                    nri_no = (nri_no + '; ' if nri_no else '') + remark_r2
+            rows.append({**extra, 'sno': len(rows) + 1, 'rank': rank, 'rank_ai': int(ai) if ai else None,
                          'quota_raw': quota_raw, 'quota': q, 'institute_raw': college, 'course_raw': branch,
                          'course': course, 'section': section, 'allotted_category': CATEGORY[acat_raw],
                          'allotted_category_raw': acat_raw, 'candidate_category': ccat, 'remarks': nri_no})
@@ -203,7 +248,9 @@ out = {'authority_code': 'bfuhs', 'round': f'Round {ROUND}', 'round_order': ROUN
        'title': f'Punjab (BFUHS) PG Medical 2026 — {STATUS.title()} Selection List, Round {ROUND}',
        'published_on': f'{pdate.group(1)}-{pdate.group(2)}-{pdate.group(3)}' if pdate else None,
        'source_file_name': os.path.basename(PDF),
-       'notes': 'BFUHS Faridkot. rank = M No (state merit number, checked against the Round 1 merit list); rank_ai = '
+       'notes': ('Round 2 list: Allotted = the Round 2 seat, Shifted = the seat held before (upgraded); no shift printed = '
+                 'retained when it equals the loaded Round 1 seat, else fresh (as printed; remark when the candidate held another '
+                 'Round 1 seat). ' if ROUND >= 2 else '') + 'BFUHS Faridkot. rank = M No (state merit number, checked against the merit list); rank_ai = '
                 'NEET PG AIR by roll from the merit list / NBEMS 2026. Private-college quotas mapped to the 2025 '
                 'college-specific spellings (DMC / CMC / SGRD / Adesh); CMC quota "A" kept as new. No names stored.',
        'rows': rows, 'checks': checks}

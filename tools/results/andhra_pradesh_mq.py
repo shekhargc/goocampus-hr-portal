@@ -1,7 +1,7 @@
 """Andhra Pradesh (Dr NTRUHS) PG (Medical) MANAGEMENT QUOTA college-wise allotment list -> rows for POST /api/pg/results/ingest.
 
 Usage: /usr/bin/python3 andhra_pradesh_mq.py <allotment.pdf> <out.json> [--seat-matrix <ap_seat_matrix_dump.json>]
-       [--published YYYY-MM-DD]
+       [--published YYYY-MM-DD] [--prev <loaded Round 1 (Management Quota) rows.json>  (Phase-II list)]
 
 "College wise Final Allotment List of PG (Medical) Admissions, Management Quota Phase-I 2026-27" (inbox 1776, 30 pages,
 text layer). One table per college: college row, header, one row per allotted candidate (12 columns: Sl.No, NEET RANK,
@@ -23,7 +23,7 @@ import fitz
 
 INT = re.compile(r'^\d+$')
 ROLL = re.compile(r'^2666\d{7}$')
-DETAIL = re.compile(r'^([A-Z]{3,6}) - ([A-Z]{2,7}) - ([A-Z0-9]{1,6}) (?:---|-- -) (\d+)$')
+DETAIL = re.compile(r'^([A-Z]{3,6}) - ([A-Z]{2,7}) - ([A-Z0-9]{1,6}|CA-SF|CA-NRI) (?:---|-- -) (\d+)$')   # Phase-II prints CA-SF
 COURSES = {   # code -> (approved course, printed branch name)
     'GM': ('MD - General Medicine', 'MD (General Medicine)'), 'GS': ('MS - General Surgery', 'MS (General Surgery)'),
     'RD': ('MD - Radio-Diagnosis', 'MD (Radio Diagnosis)'), 'ANES': ('MD - Anaesthesiology', 'MD (Anaesthesiolog y)'),
@@ -36,8 +36,9 @@ COURSES = {   # code -> (approved course, printed branch name)
     'RT': ('MD - Radiotherapy / Radiation Oncology', 'MD (Radiotherapy)'),
     'FM': ('MD - Forensic Medicine', 'MD (Forensic Medicine)'), 'FAM': ('MD - Family Medicine', 'MD (Family Medicine)'),
     'SPM': ('MD - Social & Preventive Medicine / Community Medicine', 'MD (Community Medicine)'),
+    'MICRO': ('MD - Microbiology', 'MD (Microbiology)'),     # first seen Phase-II (27.11.2026)
 }
-SEAT = {'S1A': 'S-1A', 'S1B': 'S-1B', 'S1': 'S-1', 'S2': 'S-2', 'S3': 'S-3', 'CASF': 'CA-SF', 'CANRI': 'CA-NRI'}
+SEAT = {'CA-SF': 'CA-SF', 'CA-NRI': 'CA-NRI', 'S1A': 'S-1A', 'S1B': 'S-1B', 'S1': 'S-1', 'S2': 'S-2', 'S3': 'S-3', 'CASF': 'CA-SF', 'CANRI': 'CA-NRI'}
 QUOTA = {'S-1': 'Management Quota-(Cat-B)', 'S-1A': 'Management Quota-(Cat-B)', 'S-1B': 'Management Quota-(Cat-B)',
          'CA-SF': 'Management Quota-(Cat-B)', 'S-2': 'NRI Quota-(Cat-C)', 'CA-NRI': 'NRI Quota-(Cat-C)',
          'S-3': 'Institutional Quota-(Cat-C)'}
@@ -51,6 +52,7 @@ COLLEGES = {   # allotment code -> (printed heading prefix, seat-matrix college 
     'GMCM': ('Govt. Medical College, Machilipatnam', 'Government Medical College, Machilipatnam'),
     'GMCN': ('Govt. Medical College, Nandyal', 'Government Medical College, Nandyal'),
     'GMCR': ('Govt. Medical College, Rajahmundry', 'Government Medical College, Rajamahendravaram'),
+    'GMCP': ('Government Medical College, Paderu', 'Government Medical College, Paderu'),     # new in Phase-II (27.11.2026)
     'GMCV': ('Govt. Medical College, Vizianagaram', 'Government Medical College, Vizianagaram'),
     'GSLR': ('GSL Medical College', 'GSL Medical College, Rajahmundry'),
     'GVPT': ('Gayatri Vidya Parishad Inst.', 'Gayatri Vidya Parishad Institute of Health Care and Medical Technology, Visakhapatnam'),
@@ -79,9 +81,10 @@ def read(path):
         raise SystemExit('a course name is not in specialty_sheet.json')
     d = fitz.open(path)
     full = ' '.join(' '.join(p.get_text().split()) for p in d)
-    m = re.search(r'College wise (Final|Provisional) Allotment List of PG \(Medical\) Admissions, Management Quota Phase-I 2026-27', full)
+    ph = 'I' if PHASE == 1 else 'II'
+    m = re.search(r'College wise (Final|Provisional) Allotment List of PG \(Medical\) Admissions, Management Quota Phase-' + ph + ' 2026-27', full)
     if not m:
-        raise SystemExit('title changed (expected Management Quota Phase-I 2026-27)')
+        raise SystemExit(f'title changed (expected Management Quota Phase-{ph} 2026-27)')
     status = m.group(1).lower()
     rows, college, code_of, unk, text_rolls = [], None, {}, collections.Counter(), 0
     for p in d:
@@ -99,7 +102,7 @@ def read(path):
                 if not (INT.match(c[0]) and INT.match(c[1]) and ROLL.match(c[2]) and INT.match(c[3])):
                     raise SystemExit(f'{where}: unexpected row shape')
                 if c[5] not in ('M', 'F', 'T') or c[6] not in ('Y', 'N') or c[7] not in CATS or c[8] not in ('AP', 'Others') \
-                        or c[11] != 'Phase-1':
+                        or c[11] not in PHASES:
                     raise SystemExit(f'{where}: gender / minority / category / area / phase [{c[6]}|{c[7]}|{c[8]}|{c[11]}]')
                 dm = DETAIL.match(c[9])
                 if not dm:
@@ -118,7 +121,7 @@ def read(path):
                              'course': COURSES[course][0], 'section': 'mdms', 'allotted_category': cat,
                              'allotted_category_raw': f'{ccode} - {course} - {seat}',
                              'candidate_category': c[7] + (' (Muslim minority)' if c[6] == 'Y' else ''),
-                             'remarks': c[8], '_sno': int(c[0]), '_code': ccode, '_course': course})
+                             'remarks': c[8], '_sno': int(c[0]), '_code': ccode, '_course': course, '_phase': c[11]})
     if unk:
         raise SystemExit(f'unknown college / course / seat category: {dict(unk)}')
     if text_rolls != len(rows):
@@ -169,9 +172,42 @@ def check_matrix(rows, dump_path):
             'over_seat_matrix': over, 'not_in_seat_matrix': missing}
 
 
+PHASE = 1                 # set to 2 by main() when --prev is given (Phase-II list, 27.11.2026)
+PHASES = ('Phase-1',)
+
+
+def link_phase2(rows, prev_path):
+    """Phase-II list: Phase-1 = seat kept from Phase-I (must equal the loaded Phase-I seat -> retained); Phase-2 = allotted
+    in Phase-II -> upgraded when the candidate held a different Phase-I seat, else fresh. NEET AIR is the key."""
+    prev = {int(p['rank_ai']): p for p in json.load(open(prev_path))['rows']}
+    link = collections.Counter()
+    for r in rows:
+        p = prev.get(r['rank_ai'])
+        same = bool(p) and (p['institute_raw'], p['course_raw'], p['allotted_category']) == (r['institute_raw'], r['course_raw'], r['allotted_category'])
+        if r['_phase'] == 'Phase-1':
+            r['round_status'] = 'retained'
+            link['retained' + ('' if same else ' — NOT the loaded Phase-I seat' if p else ' — no Phase-I row loaded')] += 1
+        elif p and not same:
+            r['round_status'] = 'upgraded'
+            r.update(prev_quota_raw=p['quota_raw'], prev_quota=p['quota'], prev_institute_raw=p['institute_raw'],
+                     prev_course_raw=p['course_raw'], prev_course=p['course'])
+            link['upgraded'] += 1
+        else:
+            r['round_status'] = 'fresh'
+            link['fresh' + (' (same seat as Phase-I, re-allotted)' if p else '')] += 1
+        r['round_status_raw'] = r['_phase']
+    link['phase_1_rows_loaded'] = len(prev)
+    link['phase_1_candidates_not_in_phase_2_list'] = len(set(prev) - {r['rank_ai'] for r in rows})
+    return dict(link)
+
+
 def main():
+    global PHASE, PHASES
     a = sys.argv[1:]
-    sm = pub = None
+    sm = pub = prev_path = None
+    if '--prev' in a:
+        i = a.index('--prev'); prev_path = a[i + 1]; del a[i:i + 2]
+        PHASE, PHASES = 2, ('Phase-1', 'Phase-2')
     if '--seat-matrix' in a:
         i = a.index('--seat-matrix'); sm = a[i + 1]; del a[i:i + 2]
     if '--published' in a:
@@ -182,14 +218,17 @@ def main():
     status, rows, checks = read(pdf)
     if sm:
         checks['seat_matrix'] = check_matrix(rows, sm)
+    if PHASE == 2:
+        checks['link_to_phase_1'] = link_phase2(rows, prev_path)
     for r in rows:
-        del r['_sno'], r['_code'], r['_course']
-    body = {'authority_code': 'ntruhs', 'round': 'Round 1 (Management Quota)', 'round_order': 1, 'status': status,
-            'title': f'PG (Medical) MQ 2026-27 - Phase-I College wise {status.title()} Allotment List',
+        del r['_sno'], r['_code'], r['_course'], r['_phase']
+    ph = 'I' if PHASE == 1 else 'II'
+    body = {'authority_code': 'ntruhs', 'round': f'Round {PHASE} (Management Quota)', 'round_order': PHASE, 'status': status,
+            'title': f'PG (Medical) MQ 2026-27 - Phase-{ph} College wise {status.title()} Allotment List',
             'published_on': pub or '', 'source_file_name': os.path.basename(pdf),
             'notes': ('Dr NTRUHS Management Quota (Cat-B S-1A / S-1B / CA-SF, NRI Cat-C S-2, Institutional Cat-C S-3), '
-                      'Phase-I (= Round 1), college-wise list. Its own round, separate from CQ non-service (Round 1) and '
-                      'CQ in-service (Round 1 (In-service)). rank = rank_ai = printed NEET AIR. quota / allotted_category in '
+                      f'Phase-{ph} (= Round {PHASE}), college-wise list. Its own round, separate from CQ non-service (Round {PHASE}) and '
+                      f'CQ in-service (Round {PHASE} (In-service)). ' + ('Phase column: Phase-1 = seat kept from Phase-I (retained), Phase-2 = upgraded / fresh (linked to the loaded Phase-I rows by NEET AIR). ' if PHASE == 2 else '') + 'rank = rank_ai = printed NEET AIR. quota / allotted_category in '
                       'the 2025 AP spellings; candidate_category = caste category (+ Muslim minority); remarks = local area. '
                       'No names, roll numbers or gender stored.'),
             'rows': rows, 'checks': checks}

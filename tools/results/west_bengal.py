@@ -19,7 +19,7 @@ import fitz
 
 args = sys.argv[1:]
 opt = {'--round': 'Round 1', '--round-order': '1', '--status': 'provisional'}
-for f in ('--seat-matrix', '--nbems', '--round', '--round-order', '--status'):
+for f in ('--seat-matrix', '--nbems', '--round', '--round-order', '--status', '--prev'):
     if f in args:
         i = args.index(f); opt[f] = args[i + 1]; del args[i:i + 2]
 if len(args) != 2:
@@ -40,6 +40,11 @@ COLLEGES = {  # printed → the 2026 WB seat-matrix / 2025 cut-off name
     'COLLEGE OF MEDICINE AND SAGORE DUTTA HOSPITAL': 'College of Medicine and Sagore Dutta Hospital, Kolkata',
     'COMMAND HOSPITAL EC, ALIPORE, KOLKATA': 'Command Hospital (Eastern Command), Kolkata',
     'DEBEN MAHATO SADAR HOSPITAL, PURULIA': 'Deben Mahato Sadar Hospital, Purulia',
+    # new medical colleges in Round 2 (26.11.2026) — Round 2 seat-matrix names
+    'DEBEN MAHATO GOVERNMENT MEDICAL COLLEGE AND HOSPITAL (DEBEN MAHATO SADAR HOSPITAL, PURULIA)': 'Purulia Government Medical College & Hospital',
+    'SARAT CHANDRA CHATTOPADHYAY GOVERNMENT MEDICAL COLLEGE AND HOSPITAL': 'Sarat Chandra Chattopadhyay Government Medical College & Hospital, Uluberia',
+    'PRAFULLA CHANDRA SEN GOVT. MEDICAL COLLEGE AND HOSPITAL': 'Prafulla Chandra Sen Government Medical College and Hospital, Arambagh',
+    'JHARGRAM GOVERNMENT MEDICAL COLLEGE & HOSPITAL': 'Jhargram Government Medical College & Hospital',
     'DIAMOND HARBOUR GOVERNMENT MEDICAL COLLEGE AND HOSPITAL':
         'Diamond Harbour Government Medical College and Hospital, South 24 Parganas, West Bengal',
     'DISTRICT HOSPITAL HOWRAH': 'District Hospital, Howrah',
@@ -122,7 +127,9 @@ COURSES = {  # printed → (seat-matrix course name, section)
     '(NBEMS) CARDIO VASCULAR AND THORACIC SURGERY (DIRECT 6 YEARS COURSE)':
         ('DNB - Cardio Vascular And Thoracic Surgery (Direct 6 Years Course)', 'dnb'),
     '(NBEMS-DIPLOMA) RADIO-DIAGNOSIS': ('Diploma in Radio Diagnosis', 'dnb'),
-    '(NBEMS-DIPLOMA) PAEDIATRICS': ('Diploma in Child Health / Paediatrics', 'dnb')}
+    '(NBEMS-DIPLOMA) PAEDIATRICS': ('Diploma in Child Health / Paediatrics', 'dnb'),
+    '(NBEMS-DIPLOMA) TUBERCULOSIS AND CHEST DISEASES': ('Diploma in Tuberculosis and Chest Diseases', 'dnb'),   # Round 2
+    'M.D. IN NUCLEAR MEDICINE': ('MD - Nuclear Medicine', 'mdms')}
 QUOTAS = {'Open Quota': 'State Quota', 'In-service Quota': 'State Quota-Inservice',
           'Private Management Quota': 'Management Quota', 'In-service DNB Quota': 'DNB Quota-Inservice'}
 CATS = {'UR': 'UR', 'SC': 'SC', 'ST': 'ST', 'EWS': 'EWS', 'OBC (Non-Creamy Layer)': 'OBC', 'UR PwD': 'UR-PwD'}
@@ -151,7 +158,15 @@ round_no = re.search(r'\d+', opt['--round']).group(0)
 rows = []
 for n, c in enumerate(lines, 1):
     rnd, air, choice, inst_raw, course_raw, quota_raw, cat_raw, cand, status = c
-    if rnd != round_no or status != 'Fresh Allotment':
+    quota_raw = {'In-Service': 'In-service Quota', 'In-Service DNB': 'In-service DNB Quota'}.get(quota_raw, quota_raw)   # Round 2 spellings
+    # Round 2+ lists (26.11.2026) also reprint the seats kept from the earlier round: ROUND 1 + Retained / Not Upgraded
+    if (rnd, status) == (round_no, 'Fresh Allotment'):
+        rs = 'fresh'
+    elif round_no != '1' and (rnd, status) == (round_no, 'Upgraded'):
+        rs = 'upgraded'
+    elif round_no != '1' and int(rnd) < int(round_no) and status in ('Retained', 'Not Upgraded'):
+        rs = 'retained'
+    else:
         raise SystemExit(f'line {n}: round {rnd!r} / status {status!r}')
     if inst_raw not in COLLEGES:
         raise SystemExit(f'unknown institute {inst_raw!r}')
@@ -162,15 +177,38 @@ for n, c in enumerate(lines, 1):
     course, section = COURSES[course_raw]
     if (section == 'dnb') != (quota_raw == 'In-service DNB Quota'):
         raise SystemExit(f'line {n}: NBEMS course outside the DNB quota (or the reverse)')
-    rows.append({'sno': n, 'rank': int(air), 'rank_ai': int(air), 'quota_raw': quota_raw, 'quota': QUOTAS[quota_raw],
+    rows.append({**({'round_status': rs, 'round_status_raw': f'Round {rnd} · {status}'} if round_no != '1' else {}),
+                 'sno': n, 'rank': int(air), 'rank_ai': int(air), 'quota_raw': quota_raw, 'quota': QUOTAS[quota_raw],
                  'institute_raw': inst_raw, 'institute': COLLEGES[inst_raw], 'course_raw': course_raw, 'course': course,
                  'section': section, 'allotted_category': CATS[cat_raw], 'allotted_category_raw': cat_raw,
                  'candidate_category': cand, 'remarks': f'Choice no. {choice}'})
 
+prev_rows = {}
+if '--prev' in opt:                       # link upgraded / retained lines to the loaded earlier-round seat by AIR
+    for x in json.load(open(opt['--prev']))['rows']:
+        prev_rows[int(x['rank_ai'])] = x
+link = collections.Counter()
+for x in rows:
+    rs = x.get('round_status')
+    if not rs or not prev_rows:
+        continue
+    pv = prev_rows.get(x['rank'])
+    if rs == 'fresh':
+        link['fresh' + (' — but held a seat in the loaded earlier round' if pv else '')] += 1
+    elif not pv:
+        link[f'{rs} — NOT in the loaded earlier round'] += 1
+    elif rs == 'retained':
+        same = (pv['institute_raw'], pv['course_raw'], pv['quota_raw']) == (x['institute_raw'], x['course_raw'], x['quota_raw'])
+        link['retained = loaded earlier seat' if same else 'retained — DIFFERS from the loaded earlier seat'] += 1
+    else:
+        x.update(prev_institute_raw=pv['institute_raw'], prev_course_raw=pv['course_raw'], prev_course=pv['course'],
+                 prev_quota_raw=pv['quota_raw'], prev_quota=pv['quota'])
+        link['upgraded — earlier seat from the loaded round'] += 1
 a = [x['rank'] for x in rows]
 if any(y <= x for x, y in zip(a, a[1:])):
     raise SystemExit('All India Rank not strictly ascending (a rank repeats or the order breaks)')
-checks = {'allotted': len(rows), 'air_ascending_unique': True}
+checks = {'allotted': len(rows), 'air_ascending_unique': True, 'link_to_earlier_round': dict(link),
+          'by_round_status': dict(collections.Counter(x.get('round_status', 'fresh') for x in rows))}
 if '--nbems' in opt:
     airs = {x['air'] for x in json.load(open(opt['--nbems'])) if x.get('air')}
     miss = [x['rank'] for x in rows if x['rank'] not in airs]
@@ -181,8 +219,13 @@ if '--seat-matrix' in opt:
     sm = collections.Counter()
     for x in json.load(open(opt['--seat-matrix']))['rows']:
         sm[(x['college_name'], x['course_name'])] += x['seats']
-    got = collections.Counter((x['institute'], x['course']) for x in rows)
-    bad = {f'{k[0]} · {k[1]}': f'{v} allotted / {sm.get(k, 0)} seats' for k, v in got.items() if v > sm.get(k, 0)}
+    # the seat-matrix API hides NBEMS (dnb) rows, so DNB lines are not checked here
+    got = collections.Counter((x['institute'], x['course']) for x in rows if x.get('round_status') != 'retained'
+                              and x['section'] != 'dnb')
+    freed = collections.Counter((COLLEGES.get(x['prev_institute_raw'], x['prev_institute_raw']), x['prev_course'])
+                                for x in rows if x.get('round_status') == 'upgraded' and x.get('prev_course'))
+    bad = {f'{k[0]} · {k[1]}': f'{v} allotted / {sm.get(k, 0)} seats + {freed.get(k, 0)} freed by upgrades'
+           for k, v in got.items() if v > sm.get(k, 0) + freed.get(k, 0)}
     if bad:
         raise SystemExit(f'more allotted than seat-matrix seats: {bad}')
     checks['seat_matrix'] = f'{len(got)} college × course groups within the matrix ({sum(sm.values())} seats)'

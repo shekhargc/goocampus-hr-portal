@@ -20,7 +20,11 @@ the last 2 characters of that word (must be OU / NL).
 - institute_raw = the standard college name (same names as telangana.py and the MQ seat matrix), course_raw = printed
   course, course = approved course (telangana.py COURSES).
 Strict: anything unexpected -> SystemExit.
-Usage: /usr/bin/python3 telangana_mq.py <mq_allotment.pdf> <out.json>"""
+Usage: /usr/bin/python3 telangana_mq.py <mq_allotment.pdf> <out.json> [--prev <loaded Round 1 (Management Quota) rows.json>]
+
+Phase 2 ("COLLEGE WISE REVISED ALLOTMENTS IN SECOND PHASE OF COUNSELLING", 28.11.2026, inbox 2044): header HTNO, Adm
+Details end -P1 (seat kept from Phase 1 -> retained, must equal the loaded Phase-1 seat) or -P2 (allotted in Phase 2 ->
+upgraded when the candidate held a Phase-1 seat, else fresh). Round 'Round 2 (Management Quota)', round_order 2."""
 import sys, os, re, json, collections
 import fitz
 
@@ -31,7 +35,7 @@ ROLL = re.compile(r'^2666\d{7}$')
 HEAD = ['RANK', 'ROLL', 'SCORE', 'STUDENT_NAME', 'LOC', 'CAT', 'SX', 'MIN', 'Adm', 'Details']
 CATS = {'OC', 'BC', 'OBC', 'SC', 'ST', 'EWS'}
 LOCS = {'OU', 'NL'}
-ADM = re.compile(r'^(MQ[123])-(LOC|UNR)(-MSM)?-P1$')
+ADM = re.compile(r'^(MQ[123])-(LOC|UNR)(-MSM)?-P([12])$')
 QUOTA = {'MQ1': 'Management Quota-(Cat-B)', 'MQ2': 'NRI Quota-(Cat-C)', 'MQ3': 'Institutional Quota-(Cat-C)'}
 CATEGORY = {(False, 'MQ1', 'LOC'): 'MQ1-Local', (False, 'MQ1', 'UNR'): 'MQ1-UR', (False, 'MQ2', 'UNR'): 'MQ2-UR',
             (False, 'MQ3', 'UNR'): 'MQ3-UR', (True, 'MQ1', 'LOC'): 'MQ1-MSM', (True, 'MQ1', 'UNR'): 'MQ1-MSM-UR',
@@ -52,15 +56,22 @@ COLLEGES = {   # COLL code -> (printed heading, standard name = telangana.py / s
     'RVMC': 'RVM INSTITUTE OF MEDICAL SCIENCES AND RESEARCH CENTER, MEDAK',
     'SHDN': 'SHADAN INSTITUTE OF MEDICAL SCIENCES, HYD', 'SURB': 'SURABHI INST OF MED SCI, SIDDIPET',
     'SVSM': 'SRI VENKATA SAI MEDICAL COLLEGE, MAHABUBNAGAR', 'TRRM': 'TRR INSTITUTE OF MEDICAL SCIENCES, INOLE, PATANCHERU',
-    'VRKW': 'DR V R K WOMENS MEDICAL COLLEGE'}
+    'VRKW': 'DR V R K WOMENS MEDICAL COLLEGE',
+    'AIMD': 'ARUNDATHI INSTITUTE OF MEDICAL SCIENCES, DUNDIGAL'}   # first seen MQ Phase 2 (28.11.2026)
 STD = {k: CQ_COLLEGES[k] for k in COLLEGES if k in CQ_COLLEGES}
 STD['NIMG'] = 'Neelima Institute of Medical Sciences, Medchal'       # MQ seat matrix code NEELIMA (not in the CQ list)
 
 
 def main():
-    if len(sys.argv) != 3:
+    a = sys.argv[1:]
+    prev = None
+    if '--prev' in a:
+        i = a.index('--prev'); prev = {int(x['rank_ai']): x for x in json.load(open(a[i + 1]))['rows']}; del a[i:i + 2]
+    if len(a) != 2:
         raise SystemExit(__doc__)
-    pdf, out = sys.argv[1:3]
+    pdf, out = a
+    phase = 2 if prev is not None else 1
+    head = HEAD if phase == 1 else ['RANK', 'HTNO'] + HEAD[2:]
     approved = {c['course'] for c in json.load(open(SHEET))['courses']}
     assert {v[1] for v in COURSES.values()} <= approved
     assert set(STD) == set(COLLEGES)
@@ -68,7 +79,8 @@ def main():
     t0 = ' '.join(d[0].get_text().split())
     for need in ('KALOJI NARAYANA RAO UNIVERSITY OF HEALTH SCIENCES',
                  'PG MEDICAL DEGREE/DIPLOMA ADMISSIONS UNDER MANAGEMENT QUOTA FOR THE AY 2026-27',
-                 'COLLEGE WISE ALLOTMENT LIST IN FIRST PHASE OF COUNSELLING'):
+                 'COLLEGE WISE ALLOTMENT LIST IN FIRST PHASE OF COUNSELLING' if phase == 1 else
+                 'COLLEGE WISE REVISED ALLOTMENTS IN SECOND PHASE OF COUNSELLING'):
         if need not in t0:
             raise SystemExit('title changed: missing ' + need)
     md = re.search(r'Date:\s*(\d{2})-(\d{2})-(\d{4})', ' '.join(d[-1].get_text().split()))
@@ -97,7 +109,7 @@ def main():
                 crs = m.group(1); blocks.append((coll, crs))
                 continue
             if txt.startswith('RANK '):
-                if [w[4] for w in ws] != HEAD:
+                if [w[4] for w in ws] != head:
                     raise SystemExit(f'p{p.number + 1}: header changed')
                 hx = {w[4]: w[0] for w in ws}
                 continue
@@ -128,7 +140,9 @@ def main():
             ma = ADM.match(adm[0])
             if not ma:
                 raise SystemExit(f'{where}: unknown Adm Details {adm[0]!r}')
-            mq, area, msm = ma.group(1), ma.group(2), bool(ma.group(3))
+            mq, area, msm, ph = ma.group(1), ma.group(2), bool(ma.group(3)), ma.group(4)
+            if int(ph) > phase:
+                raise SystemExit(f'{where}: {adm[0]} in a Phase-{phase} list')
             if (mq, area) == ('MQ2', 'LOC') or (mq, area) == ('MQ3', 'LOC'):
                 raise SystemExit(f'{where}: unknown Adm Details {adm[0]!r}')
             if msm != (coll in MINORITY):
@@ -141,7 +155,8 @@ def main():
                          'institute_raw': STD[coll], 'course_raw': name, 'course': course, 'section': section,
                          'allotted_category': CATEGORY[(msm, mq, area)], 'allotted_category_raw': adm[0],
                          'candidate_category': cat[0] + (' (Muslim minority)' if mino else ''),
-                         'remarks': loc[0], '_block': len(blocks)})
+                         'remarks': loc[0], '_block': len(blocks), '_ph': ph,
+                         'allotted_category_raw_base': re.sub(r'-P[12]$', '', adm[0])})
     if len(rows) != text_rolls:
         raise SystemExit(f'rows {len(rows)} != rolls in text {text_rolls}')
     if len({r['rank_ai'] for r in rows}) != len(rows):
@@ -154,12 +169,33 @@ def main():
     unsorted = sum(1 for v in by_block.values() if v != sorted(v))
     if unsorted:
         raise SystemExit(f'{unsorted} college x course blocks not in NEET-rank order')
+    link = collections.Counter()
     for r in rows:
         del r['_block']
+        ph = r.pop('_ph'); base = r.pop('allotted_category_raw_base')
+        if phase == 1:
+            continue
+        pv = prev.get(r['rank_ai'])
+        same = bool(pv) and (pv['institute_raw'], pv['course'], pv['allotted_category']) == (r['institute_raw'], r['course'], r['allotted_category'])
+        if ph == '1':
+            r['round_status'] = 'retained'
+            link['retained (-P1)' + ('' if same else ' — NOT the loaded Phase-1 seat' if pv else ' — no Phase-1 row loaded')] += 1
+        elif pv and not same:
+            r['round_status'] = 'upgraded'
+            r.update(prev_quota_raw=pv['quota_raw'], prev_quota=pv['quota'], prev_institute_raw=pv['institute_raw'],
+                     prev_course_raw=pv['course_raw'], prev_course=pv['course'])
+            link['upgraded (-P2, held a Phase-1 seat)'] += 1
+        else:
+            r['round_status'] = 'fresh'
+            link['fresh (-P2)' + (' — same seat as Phase 1' if pv else '')] += 1
+        r['round_status_raw'] = 'Phase-' + ph
+    if phase == 2:
+        link['phase_1_rows_loaded'] = len(prev)
+        link['phase_1_candidates_not_in_list'] = len(set(prev) - {r['rank_ai'] for r in rows})
     cc = collections.defaultdict(collections.Counter)
     for r in rows:
         cc[r['institute_raw']][f"{r['course']} | {r['allotted_category']}"] += 1
-    checks = {'pages': d.page_count, 'rows': len(rows), 'rolls_in_text': text_rolls,
+    checks = {'pages': d.page_count, 'rows': len(rows), 'rolls_in_text': text_rolls, 'link_to_phase_1': dict(link),
               'date': f'{md.group(3)}-{md.group(2)}-{md.group(1)}',
               'course_blocks_printed': len(blocks), 'course_blocks_with_rows': len(by_block),
               'name_ran_into_loc_column': name_into_loc,
@@ -174,10 +210,14 @@ def main():
               'by_section': dict(collections.Counter(r['section'] for r in rows)),
               'rank_ai': [min(r['rank_ai'] for r in rows), max(r['rank_ai'] for r in rows)],
               'college_course_category': {k: dict(sorted(v.items())) for k, v in sorted(cc.items())}}
-    body = {'authority_code': 'knruhs', 'round': 'Round 1 (Management Quota)', 'round_order': 1, 'status': 'final',
-            'title': 'KNRUHS Telangana PG Medical 2026 — Management Quota, Phase 1 College-wise Allotment List',
+    body = {'authority_code': 'knruhs', 'round': f'Round {phase} (Management Quota)', 'round_order': phase, 'status': 'final',
+            'title': 'KNRUHS Telangana PG Medical 2026 — Management Quota, ' + ('Phase 1 College-wise Allotment List' if phase == 1
+                     else 'Phase 2 College-wise Revised Allotments'),
             'published_on': checks['date'], 'source_file_name': os.path.basename(pdf),
-            'notes': ('KNRUHS Management Quota Phase-1 college-wise allotment list, 20.11.2026 (report by 4 PM 26.11.2026). '
+            'notes': (('KNRUHS Management Quota Phase-2 college-wise REVISED allotments, 28.11.2026 (report by 4 December). '
+                       'Adm Details -P1 = seat kept from Phase 1 (retained), -P2 = allotted in Phase 2 (upgraded when the '
+                       'candidate held a Phase-1 seat, else fresh). ' if phase == 2 else
+                       'KNRUHS Management Quota Phase-1 college-wise allotment list, 20.11.2026 (report by 4 PM 26.11.2026). ') +
                       'KNRUHS prints neither "provisional" nor "final". Its own round, separate from the CQ Round 1. '
                       'rank = rank_ai = printed NEET PG rank (AIR). quota / allotted_category in the 2025 KNRUHS wording '
                       '(MQ1 = Management Quota-(Cat-B) Local / UR, MQ2 = NRI Quota-(Cat-C), MQ3 = Institutional '

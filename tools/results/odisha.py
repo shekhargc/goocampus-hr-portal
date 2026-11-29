@@ -39,6 +39,9 @@ args = sys.argv[1:]
 UPGRADED = '--upgraded' in args
 if UPGRADED:
     args.remove('--upgraded')
+ROUND2 = '--round2' in args       # 'COMMON ALLOTMENT IN ROUND-2 ... with status of admission in Round-1' (27.11.2026)
+if ROUND2:
+    args.remove('--round2'); UPGRADED = True
 opt = {'--round': 'Round 1', '--round-order': '1', '--status': 'provisional'}
 for f in ('--seat-matrix', '--round', '--round-order', '--status', '--merit-direct', '--merit-inservice'):
     if f in args:
@@ -71,7 +74,15 @@ COLLEGES = {  # printed → (standard name = the 2026 seat matrix / 2025 cut-off
     'HITECH-RKL-MGT': ('Hi-Tech Medical College & Hospital, Rourkela', True),
     'DRIEMS-KATAKA-MGT': ('DRIEMS Institute Of Health Sciences And Hospital, Tangi, Odisha', True),
     'S J MCH PURI': ('Shri Jagannath Medical College and Hospital, Puri, Odisha', False),
-    'SLN MCH KORAPUT': ('Saheed Laxman Nayak Medical College and Hospital, Koraput, Odisha', False)}
+    'SLN MCH KORAPUT': ('Saheed Laxman Nayak Medical College and Hospital, Koraput, Odisha', False),
+    # new in Round 2 (27.11.2026) — names as in the Round 2 seat matrix
+    'DD MCH KENDUJHAR': ('Dharanidhar Medical College and Hospital, Keonjhar, Odisha', False),
+    'D D MCH KENDUJHAR': ('Dharanidhar Medical College and Hospital, Keonjhar, Odisha', False),
+    'GMCH SUNDARAGADA': ('Government Medical College and Hospital, Sundargarh, Odisha', False),
+    'GMCH SUNDARGADA': ('Government Medical College and Hospital, Sundargarh, Odisha', False),
+    'SLS GMCH PHULBANI': ('Swami Laxmanananda Saraswati Government Medical College and Hospital, Phulbani, Odisha', False),
+    'SLS GMC PHULBANI': ('Swami Laxmanananda Saraswati Government Medical College and Hospital, Phulbani, Odisha', False),
+    'PMP MCH TALCHER': ('Pabitra Mohan Pradhan Medical College and Hospital, Talcher, Odisha', False)}
 MDMS = {
     'ANATOMY': 'MD/MS - Anatomy', 'PHYSIOLOGY': 'MD - Physiology', 'BIOCHEMISTRY': 'MD - Biochemistry',
     'PHARMACOLOGY': 'MD - Pharmacology', 'FMT': 'MD - Forensic Medicine', 'PATHOLOGY': 'MD - Pathology',
@@ -310,6 +321,130 @@ def run_upgraded():
     print('seat_change_vs_round1', len(net), 'cells')
 
 
+R2_HEAD = ['State Appln No', 'Name of the Candidate', 'Type', 'CMR', '2ND ALLOTTED COLLEGE', '2ND ALLOTTED COURSE',
+           '2ND ALLOTTED SUBJCET', '2ND ALLOTTED CATAGOR Y', '2ND ALLOTTED CHOICE NO', '1ST ADMITTED COLLEGE',
+           '1ST ADMITTE D COURSE', '1ST ADMITTED SUBJECT', '1ST ADMITTED CATEGORY', '1ST ADMITTE D CHOICE NO']
+
+
+def run_round2():
+    """Round 2 common allotment: every line = a candidate allotted in Round 2 (2nd seat block) + the seat the candidate
+    was ADMITTED to in Round 1 / UG Round 1 (1st block, blank when none). 1st block blank -> fresh; equal to the 2nd ->
+    retained (same seat re-allotted); else upgraded (prev_* = the admitted seat). rank = CMR (revised merit list before
+    Round 2, 23.11.2026), rank_ai = that list's AIR (--merit-direct / --merit-inservice). The admitted seat must be the
+    loaded Round 1 seat of the same AIR."""
+    doc = fitz.open(PDF)
+    cd = re.match(r'D:(\d{4})(\d{2})(\d{2})', doc.metadata.get('creationDate') or '')
+    published = f'{cd.group(1)}-{cd.group(2)}-{cd.group(3)}' if cd else ''
+    if '--merit-direct' not in opt or '--merit-inservice' not in opt:
+        raise SystemExit('--round2 needs --merit-direct and --merit-inservice')
+    merit = {sec: {r['state_rank']: r['air'] for r in json.load(open(opt[f]))['rows']}
+             for sec, f in (('direct', '--merit-direct'), ('inservice', '--merit-inservice'))}
+    r1 = collections.defaultdict(list)
+    for x in json.load(open(R1_BODY))['rows']:
+        if x.get('rank_ai'):
+            r1[int(x['rank_ai'])].append(x)
+    lines = []
+    for pg in doc:
+        for tb in pg.find_tables().tables:
+            for r in tb.extract():
+                c = [clean(x) for x in r]
+                if len(c) != len(R2_HEAD):
+                    raise SystemExit(f'p{pg.number + 1}: {len(c)} columns')
+                if c[0] == 'State Appln No':
+                    if c != R2_HEAD:
+                        raise SystemExit(f'p{pg.number + 1}: column headings changed')
+                    continue
+                if c[0].startswith('COMMON ALLOTMENT IN ROUND-2') or c[0].startswith('The common allotment of Round-2'):
+                    continue
+                if not c[0].isdigit() or not c[1]:
+                    raise SystemExit(f'p{pg.number + 1}: unexpected line')
+                c[0] = c[1] = ''                                   # application no + name — never kept
+                lines.append(c)
+    rows, ver, kinds, seen = [], collections.Counter(), collections.Counter(), set()
+    for n, c in enumerate(lines, 1):
+        typ = c[2]
+        sec = {'DIR': 'direct', 'ADIR': 'direct', 'INS': 'inservice', 'AINS': 'inservice'}.get(typ)
+        if not sec or not c[3].isdigit():
+            raise SystemExit(f'line {n}: type {typ!r} / CMR {c[3]!r}')
+        rank = int(c[3])
+        if (sec, rank, typ) in seen:
+            raise SystemExit(f'line {n}: {sec} {rank} twice')
+        seen.add((sec, rank, typ))
+        s2, s1 = c[4:9], c[9:14]
+        for blk in (s2, s1):
+            if any(blk) and not all(blk) or any(blk) and not blk[4].isdigit():
+                raise SystemExit(f'line {n}: half-filled seat block')
+        if not any(s2):
+            raise SystemExit(f'line {n}: no Round 2 seat')
+        ai = merit[sec].get(rank) if typ in ('DIR', 'INS') else None
+        ver['AIR from the merit list by CMR' if ai else f'no AIR ({typ} {rank})'] += 1
+        college, mgt, course, section, quota, cat = seat(sec, *s2[:4])
+        extra = {}
+        if not any(s1):
+            kind = 'fresh'
+            note = 'Fresh allotment in Round 2 (no Round 1 admission).'
+        else:
+            pc = seat(sec, *s1[:4])
+            kind = 'retained' if s1[:4] == s2[:4] else 'upgraded'
+            note = ('Same seat as the Round 1 admission.' if kind == 'retained' else
+                    f'Upgraded from Round 1 admitted seat {s1[0]} {s1[1]} {s1[2]} {s1[3]} (choice {s1[4]}).')
+            pv = r1.get(ai) or []
+            hit = any((x['institute_raw'], x['course_raw'], x.get('allotted_category')) == (s1[0], f'{s1[1]} {s1[2]}', category(s1[3]))
+                      for x in pv)
+            ver['admitted Round 1 seat = loaded Round 1 row (by AIR)' if hit else
+                'admitted Round 1 seat NOT in loaded Round 1 (UG Round 1 / other)'] += 1
+            if kind == 'upgraded':
+                extra = {'prev_institute_raw': s1[0], 'prev_course_raw': f'{s1[1]} {s1[2]}', 'prev_course': pc[2],
+                         'prev_quota_raw': ('In-service' if sec == 'inservice' else 'Direct') + (' · Management' if pc[1] else ''),
+                         'prev_quota': pc[4]}
+        kinds[(sec, kind)] += 1
+        rows.append({**extra, 'round_status': kind, 'round_status_raw': 'R-1 admitted' if any(s1) else '',
+                     'sno': n, 'rank': rank, 'rank_ai': ai,
+                     'quota_raw': ('In-service' if sec == 'inservice' else 'Direct') + (' · Management' if mgt else ''),
+                     'quota': quota, 'institute_raw': s2[0], 'institute': college, 'course_raw': f'{s2[1]} {s2[2]}',
+                     'course': course, 'section': section, 'allotted_category': cat, 'allotted_category_raw': s2[3],
+                     'candidate_category': '', 'remarks': (f'Type printed {typ}. ' if typ.startswith('A') else '') + f'{note} Choice no. {s2[4]}'})
+    smc = None
+    if '--seat-matrix' in opt:
+        cc = collections.Counter(); cap = collections.Counter()
+        for x in json.load(open(opt['--seat-matrix']))['rows']:
+            cap[(x['college_name'], x['course_name'], x['quota'])] += x['seats']
+        got = collections.Counter((x['institute'], x['course'], SM_QUOTA[x['quota']]) for x in rows
+                                  if x['round_status'] != 'retained')
+        freed = collections.Counter()
+        for x in rows:
+            if x['round_status'] == 'upgraded':
+                pcol = seat('inservice' if x['quota_raw'].startswith('In-service') else 'direct',
+                            x['prev_institute_raw'], *x['prev_course_raw'].split(' ', 1), 'UR')
+                freed[(pcol[0], pcol[2], SM_QUOTA[pcol[4]])] += 1
+        over = {' | '.join(k): (v, cap.get(k, 0), freed.get(k, 0)) for k, v in got.items() if v > cap.get(k, 0) + freed.get(k, 0)}
+        smc = {'college_course_quota_cells': len(got), 'over_matrix_plus_seats_freed_by_upgrades': over}
+    C = lambda f: dict(collections.Counter(x[f] for x in rows).most_common())
+    checks = {'lines': len(rows), 'by_kind': {f'{a} · {b}': v for (a, b), v in sorted(kinds.items())},
+              'verification': dict(ver), 'seat_matrix': smc, 'by_quota': C('quota'), 'by_section': C('section'),
+              'by_institute': C('institute'), 'by_allotted_category': C('allotted_category'),
+              'state_rank': [min(x['rank'] for x in rows), max(x['rank'] for x in rows)],
+              'ai_rank': [min(x['rank_ai'] for x in rows if x['rank_ai']), max(x['rank_ai'] for x in rows if x['rank_ai'])]}
+    out = {'authority_code': 'ojee', 'round': opt['--round'], 'round_order': int(opt['--round-order']),
+           'status': opt['--status'],
+           'title': f'Common Allotment — {opt["--round"]} (with Round 1 admission status), State Quota PG Medical, Odisha',
+           'published_on': published, 'source_file_name': os.path.basename(PDF),
+           'notes': ('Odisha PG Medical Counselling Committee, Round 2 common allotment (real-time against clear and virtual '
+                     'vacancies). Each line = a Round 2 seat + the Round 1 seat the candidate was admitted to (blank = '
+                     'fresh; same seat = retained; other = upgraded). rank = CMR of the revised merit list before Round 2 '
+                     '(23.11.2026), rank_ai = that list\'s AIR. -MGT colleges = management seats. DNB = section dnb. '
+                     'Application numbers and names never kept.'),
+           'rows': rows, 'checks': checks}
+    json.dump(out, open(OUT, 'w'), ensure_ascii=False)
+    print(out['title'], '|', out['round'], out['status'], out['published_on'])
+    for k, v in checks.items():
+        if k not in ('by_institute',):
+            print(k, v)
+
+
+if ROUND2:
+    run_round2()
+    sys.exit()
 if UPGRADED:
     run_upgraded()
     sys.exit()
