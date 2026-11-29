@@ -81,9 +81,22 @@ def _link_news(conn, f, where, params):
         conn.execute(f"UPDATE pg_counselling_events SET news_id = ? WHERE {where}", (int(nid),) + tuple(params))
 
 
+def _truthy(v):
+    return str(v or '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _clear_revised(conn, where, params):
+    """Drop the website's "Date changed — was …" tag (2026-11-29): used when a date was RESTORED after a wrong
+    merge (e.g. an in-service notice overwrote the main round's steps), so the "was" date is not a real change.
+    The change history stays in pg_counselling_event_log."""
+    conn.execute(f"UPDATE pg_counselling_events SET change_count = 0, prev_start = NULL, prev_end = NULL "
+                 f"WHERE {where}", params)
+
+
 def _save_event(conn, code, f, who):
     """Add or fix one dated step (shared by the Calendar page and POST /api/pg/calendar/fix).
-    f: round, event, label, start_date, end_date, time, note, id (id = fix that row). → (ok, message)"""
+    f: round, event, label, start_date, end_date, time, note, id (id = fix that row), clear_revised (restored date:
+    drop the website's "was …" tag). → (ok, message)"""
     ev = CAL.clean_events([{'round': f.get('round'), 'event': f.get('event'), 'label': f.get('label'),
                             'start': f.get('start_date'), 'end': f.get('end_date'), 'time': f.get('time')}])
     if not ev:
@@ -107,6 +120,8 @@ def _save_event(conn, code, f, who):
                      (e['round'], e['event'], e['label'], e['start'], e['end'] or None, e['time'],
                       str(f.get('note') or '').strip()[:300], who, int(eid)))
         _link_news(conn, f, "id = ?", (int(eid),))
+        if _truthy(f.get('clear_revised')):
+            _clear_revised(conn, "id = ?", (int(eid),))
         return True, 'Date updated.'
     from pg_admin.data.calendar import merge_events
     from datetime import date as _date
@@ -115,6 +130,9 @@ def _save_event(conn, code, f, who):
                  "AND event = ? AND start_date = ?", (code, e['round'], e['event'], e['start']))
     _link_news(conn, f, "authority_code = ? AND round = ? AND event = ? AND start_date = ?",
                (code, e['round'], e['event'], e['start']))
+    if _truthy(f.get('clear_revised')):
+        _clear_revised(conn, "authority_code = ? AND round = ? AND event = ? AND label = ? AND start_date = ?",
+                       (code, e['round'], e['event'], e['label'], e['start']))
     return True, ('Date added.' if st['added'] else ('That step already existed — its date was updated.'
                   if st['changed'] else 'That step is already in the calendar with these dates.'))
 
@@ -148,7 +166,7 @@ def calendar_save():
 def api_calendar_fix():
     """POST /api/pg/calendar/fix (X-News-Key, from the team's Mac) — add or fix one dated step, exactly as the
     Calendar page does (manual edit, change logged). JSON {authority_code, id?, round, event, label, start_date,
-    end_date, time, note, by}."""
+    end_date, time, note, by, clear_revised}."""
     from flask import jsonify
     from pg_admin.routes.api_news_ingest import _ok
     if not _ok():
