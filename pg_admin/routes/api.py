@@ -589,6 +589,8 @@ def api_pg_predictor():
         # 2026-27 fees where verified (else the 2025 fee, tagged 2025) — founder 2026-11-11
         from pg_admin.data import fees as _FEES
         fmap = _FEES.load_map(conn, {r['authority'] for r in rows})
+        from pg_admin.data.clean_names import lookup_fn as _clean_lookup
+        _look = _clean_lookup(conn)               # College Database clean name (founder 2026-11-29)
     except Exception as e:
         try: conn.rollback()
         except Exception: pass
@@ -621,6 +623,7 @@ def api_pg_predictor():
         d['speciality_group'] = _sg_cache[_c]      # clinical | non_clinical | '' (2026-10-08)
         _k = _re.sub(r'[^a-z0-9]+', ' ', (d.get('institute') or '').lower()).strip()
         d['pg_college_id'] = key2master.get(_k)   # → /api/pg/pg-colleges/<id>, or None
+        d['college_id'], d['college_clean'] = _look(d.get('institute'))
         results.append(d)
     return jsonify({'ok': True, 'year': year, 'rank': rank,
                     'count': len(results), 'total': total,

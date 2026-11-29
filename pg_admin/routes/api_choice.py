@@ -167,6 +167,8 @@ def api_pg_cutoff_explorer():
                 _sg_cache[_c] = _SG.public_group(_SG.group_of(_c, _sg_ctx))
             d['speciality_group'] = _sg_cache[_c]    # clinical | non_clinical | '' (2026-10-08)
             out.append(d)
+        from pg_admin.data.clean_names import annotate as _clean_annotate
+        _clean_annotate(conn, out, field='institute')   # college_id + college_clean (founder 2026-11-29)
     except Exception as e:
         logging.error("api_pg_cutoff_explorer: %s", e)
         conn.close()
@@ -594,6 +596,8 @@ def api_pg_choice_set(set_id):
             "SELECT * FROM pg_choice_items WHERE set_id = ? ORDER BY round, position, id",
             [set_id]).fetchall()]
         live_fees(conn, items)
+        from pg_admin.data.clean_names import annotate as _clean_annotate
+        _clean_annotate(conn, items, field='institute')  # college_id + college_clean (founder 2026-11-29)
         rounds = {1: [], 2: [], 3: []}
         for it in items:
             rounds.setdefault(it['round'], []).append(it)

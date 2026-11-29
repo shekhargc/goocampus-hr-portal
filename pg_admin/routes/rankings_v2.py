@@ -29,7 +29,8 @@ def _courses(rows, c26):
 
 
 def _item(d, tier):
-    return {'college': d['college'], 'state': d['state'], 'institute_type': d['institute_type'], 'seats': d['seats'],
+    return {'college': d['college'], 'college_id': d.get('college_id'), 'college_clean': d.get('college_clean') or d['college'],
+            'state': d['state'], 'institute_type': d['institute_type'], 'seats': d['seats'],
             'college_code': d['college_code'], 'courses': d.get('courses'), 'course_names': d.get('course_names'),
             'closing_2025': d['closing_2025'], 'closing_2026': d['closing_2026'],
             'closing_2026_state': d.get('closing_2026_state'), 'rank_basis': 'air',

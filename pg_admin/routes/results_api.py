@@ -97,6 +97,22 @@ def _display_college(r):
     return r.get('institute') or r.get('institute_raw') or ''
 
 
+def _clean_names(conn, rows, field='institute', look=None):
+    """Add college_id + college_clean (College Database clean name) to allotment / cut-off rows for display
+    (founder 2026-11-29: same college, same name everywhere). Existing name fields are left as they are (search,
+    filters and the authority's own spelling keep working). DNB hospitals keep their published name (not listed)."""
+    from pg_admin.data.clean_names import lookup_fn
+    look = look or lookup_fn(conn)
+    for r in rows or []:
+        if r.get('section') == 'dnb' or r.get('program') == 'dnb':
+            r['college_id'], r['college_clean'] = None, r.get('college') or r.get(field) or r.get('institute_raw') or ''
+        else:
+            r['college_id'], r['college_clean'] = look(r.get(field) or r.get('institute_raw') or '')
+        if r.get('prev_college'):
+            r['prev_college_clean'] = r['prev_college'] if r.get('section') == 'dnb' else look(r['prev_college'])[1]
+    return rows
+
+
 def _program(a):
     """program=dnb → DNB seats only (DNB quota: DNB, DNB Diploma, post-MBBS DNB); default MD/MS + diploma."""
     return ["COALESCE(r.section,'') = 'dnb'"] if _s(a.get('program')).lower() == 'dnb' else _hide_dnb()
@@ -666,6 +682,7 @@ def api_results():
                 from pg_admin.allotments import other_list_label
                 r['state_rank_label'] = other_list_label(auth, r)
             out.append(r)
+        _clean_names(conn, out)
         return jsonify({'ok': True, 'authority': auth, 'round': rd, 'rows': out, 'total_matched': total,
                         'page': page, 'page_size': size, 'total_pages': (total + size - 1) // size})
     except Exception as e:
@@ -924,6 +941,7 @@ def api_results_rank():
             r['course_name'] = r['course'] or r['course_raw']
             r['program'] = 'dnb' if r.get('section') == 'dnb' else 'mdms'
             out.append(r)
+        _clean_names(conn, out)
         return jsonify({'ok': True, 'rank': rank, 'allotments': out,
                         'note': 'Matched on the NEET-PG All-India rank (state lists also print a state merit rank).'})
     finally:
@@ -966,6 +984,8 @@ def api_results_colleges():
         rows = sorted(g.values(), key=lambda c: (-c['allotted'], c['college']))
         for c in rows:
             c['courses'] = sorted(c['courses'])
+        if _s(a.get('program')).lower() != 'dnb':
+            _clean_names(conn, rows, field='college')
         page = max(1, _int(a.get('page')) or 1)
         size = min(500, max(1, _int(a.get('page_size')) or 100))
         total = len(rows)
@@ -1140,6 +1160,7 @@ def _closing_rows(conn, auth, year, rd, a):
         r['fee'] = r.get('fee_2025')
         r['fee_year'] = 2025 if r.get('fee_2025') is not None else None
     _FEES.attach(conn, out, authority=cutoff_authority(auth))
+    _clean_names(conn, out)
     return out
 
 
@@ -1403,6 +1424,7 @@ def api_results_leftover():
             if q and not all(w in NM.norm(row['institute']) for w in q.split()):
                 continue
             rows.append(row)
+        _clean_names(conn, rows)
         rows.sort(key=lambda r: (r['state'], r['institute'], r['course'], r['quota'], r['category']))
         page = max(1, _int(a.get('page')) or 1)
         size = min(500, max(1, _int(a.get('page_size')) or 100))
