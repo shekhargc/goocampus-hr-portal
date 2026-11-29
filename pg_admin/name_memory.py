@@ -212,10 +212,10 @@ def rematch_pending(conn):
 
 def confirm(conn, kind, raw_key, std_name, who):
     """Team decision from the review screen — becomes permanent memory ('' = not a college we list)."""
-    cur = conn.execute("UPDATE pg_name_memory SET std_name=?, status=?, how='confirmed', confirmed_by=?, "
-                       "confirmed_at=CURRENT_TIMESTAMP WHERE kind=? AND raw_key=?",
-                       [std_name or '', 'ok' if std_name else 'unmatched', who or '', kind, raw_key])
-    if getattr(cur, 'rowcount', 1) == 0 and raw_key:
+    conn.execute("UPDATE pg_name_memory SET std_name=?, status=?, how='confirmed', confirmed_by=?, "
+                 "confirmed_at=CURRENT_TIMESTAMP WHERE kind=? AND raw_key=?",
+                 [std_name or '', 'ok' if std_name else 'unmatched', who or '', kind, raw_key])
+    if raw_key and not conn.execute("SELECT 1 FROM pg_name_memory WHERE kind=? AND raw_key=?", [kind, raw_key]).fetchone():
         # a spelling never seen in a result yet (e.g. a seat-matrix name) — remember the decision too (2026-11-29;
         # before, the screen said "Saved" but nothing was stored)
         conn.execute("INSERT INTO pg_name_memory (kind, raw_name, raw_key, std_name, how, status, confirmed_by, "
