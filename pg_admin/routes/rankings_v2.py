@@ -41,7 +41,7 @@ def _assemble(by, draft, team, follow=None, min_courses=0):
     Deemed Paid tier it follows, then the computed one; colleges with fewer than `min_courses` MD/MS courses
     (speciality institutes, colleges just starting) go to `specialist`, ordered by fill speed; colleges with no
     Round 1–2 rank in either year: history → Average end, none → 'new'."""
-    tiers, new, specialist = {t: [] for t in _TIERS}, [], []
+    tiers, new, specialist, not_ranked = {t: [] for t in _TIERS}, [], [], []
     for d in sorted(by.values(), key=lambda x: (x['score'] if x['score'] is not None else 9,
                                                x['closing_2026'] or x['closing_2025'] or 10 ** 9, x['college'])):
         code = d['college_code']
@@ -56,13 +56,16 @@ def _assemble(by, draft, team, follow=None, min_courses=0):
             t = (draft[code], 'computed')
         elif min_courses and d['score'] is not None and not d.get('has_clinical'):
             t = ('Average', 'no clinical seat in this category yet')
-        elif d['hist']:
-            t = ('Average', 'no Round 1-2 seat in this category')
+        elif d['hist'] or d.get('closing_2025') is None and d.get('closing_2026') is None and not d['new_college']:
+            # founder 2026-11-29: a college with NO seat in the chosen category (e.g. its seat in this course was
+            # reserved for OBC/SC/ST/EWS) is not ranked in that category — never shown as 'Average'
+            not_ranked.append(_item(d, ('Not ranked', 'no seat in this category in Rounds 1-2')))
+            continue
         else:
             new.append(_item(d, ('New', 'new')))
             continue
         tiers[t[0]].append(_item(d, t))
-    return tiers, new, specialist
+    return tiers, new, specialist, not_ranked
 
 
 def _mcc_team(conn, key):
@@ -99,11 +102,14 @@ def mcc_lists(conn, speciality='', cats_sel=None):
         use_team = cat == dflt and not speciality
         team = _mcc_team(conn, key) if use_team else {}
         follow = final.get('deemed_paid_open') if key == 'nri_deemed' and use_team else None
-        tiers, new, specialist = _assemble(by, draft, team, follow, mc)
+        tiers, new, specialist, not_ranked = _assemble(by, draft, team, follow, mc)
         final[key] = {i['college_code']: t for t, items in tiers.items() for i in items}
         lists.append({'key': key, 'label': meta['label'], 'tiers': tiers, 'new': new, 'specialist': specialist,
                       'specialist_label': 'Speciality institutes & colleges with 1–2 MD/MS courses (by fill speed)',
-                      'counts': {**{t: len(v) for t, v in tiers.items()}, 'New': len(new), 'Specialist': len(specialist)},
+                      'not_ranked': not_ranked,
+                      'not_ranked_label': f'Not ranked in this category ({cat}) — no {cat} seat in Rounds 1–2 of 2025 or 2026',
+                      'counts': {**{t: len(v) for t, v in tiers.items()}, 'New': len(new), 'Specialist': len(specialist),
+                                 'Not ranked': len(not_ranked)},
                       'categories': cats, 'category': cat, 'default_category': dflt, 'team_edited': use_team})
     return lists
 
@@ -142,10 +148,13 @@ def state_lists(conn, authority, rows, speciality='', cats_sel=None, body=''):
         draft = E.tiers_for(by, mc)
         use_team = cat == dflt and not speciality
         team = {c: s.get('tier') for c, s in srk._stored(conn, authority, key).items()} if use_team else {}
-        tiers, new, specialist = _assemble(by, draft, team, None, mc)
+        tiers, new, specialist, not_ranked = _assemble(by, draft, team, None, mc)
         lists.append({'key': key, 'label': label, 'tiers': tiers, 'new': new, 'specialist': specialist,
                       'specialist_label': 'Speciality institutes & colleges with 1–2 MD/MS courses (by fill speed)',
-                      'counts': {**{t: len(v) for t, v in tiers.items()}, 'New': len(new), 'Specialist': len(specialist)},
+                      'not_ranked': not_ranked,
+                      'not_ranked_label': f'Not ranked in this category ({cat}) — no {cat} seat in Rounds 1–2 of 2025 or 2026',
+                      'counts': {**{t: len(v) for t, v in tiers.items()}, 'New': len(new), 'Specialist': len(specialist),
+                                 'Not ranked': len(not_ranked)},
                       'categories': cats, 'category': cat, 'default_category': dflt, 'team_edited': use_team})
     return lists
 
@@ -336,7 +345,7 @@ def build_pdf(conn, authority, speciality='', only='', plain=False, category='')
                ('CENTER', 'LEFT', 'LEFT', 'LEFT', 'RIGHT', 'RIGHT', 'RIGHT')[:len(heads)])
 
     for lst in data['lists']:
-        if not any(lst['tiers'].values()) and not lst.get('new') and not lst.get('specialist'):
+        if not any(lst['tiers'].values()) and not lst.get('new') and not lst.get('specialist') and not lst.get('not_ranked'):
             continue
         if pdf.get_y() > 240:
             pdf.add_page()
@@ -350,6 +359,7 @@ def build_pdf(conn, authority, speciality='', only='', plain=False, category='')
                 block(f'{t} colleges', lst['tiers'].get(t) or [], TIER_COL[t])
         block(lst.get('specialist_label') or 'Speciality institutes', lst.get('specialist') or [], (124, 58, 237), True)
         block('New in 2026 - no Round 1-2 allotment yet', lst.get('new') or [], (154, 52, 18))
+        block(lst.get('not_ranked_label') or 'Not ranked in this category', lst.get('not_ranked') or [], (107, 114, 128))
     slug = _re.sub(r'[^A-Za-z0-9]+', '_', name).strip('_')
     sp = ('_' + _re.sub(r'[^A-Za-z0-9]+', '_', speciality).strip('_')[:40]) if speciality else ''
     one = ('_' + _re.sub(r'[^A-Za-z0-9]+', '_', labels.get(only, '')).strip('_')) if only else ''
