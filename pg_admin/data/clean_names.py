@@ -33,8 +33,11 @@ def _version(conn):
         "(SELECT COALESCE(SUM(LENGTH(college_name) + LENGTH(COALESCE(kind,''))), 0) FROM pg_college_master) AS ml, "
         "(SELECT COUNT(*) FROM pg_college_alias WHERE COALESCE(is_active,1)=1) AS a, "
         "(SELECT COALESCE(MAX(id), 0) FROM pg_college_alias) AS ai, "
-        "(SELECT COALESCE(SUM(master_id), 0) FROM pg_college_alias WHERE COALESCE(is_active,1)=1) AS am").fetchone()
-    return (r['m'], r['ml'], r['a'], r['ai'], r['am'])
+        "(SELECT COALESCE(SUM(master_id), 0) FROM pg_college_alias WHERE COALESCE(is_active,1)=1) AS am, "
+        "(SELECT COUNT(*) FROM pg_name_memory WHERE kind='college' AND status='ok') AS nm, "
+        "(SELECT COALESCE(SUM(LENGTH(std_name)), 0) FROM pg_name_memory WHERE kind='college' AND status='ok') AS nml, "
+        "(SELECT CAST(COALESCE(MAX(uploaded_at), '1900-01-01') AS TEXT) FROM pg_results_source) AS ru").fetchone()
+    return (r['m'], r['ml'], r['a'], r['ai'], r['am'], r['nm'], r['nml'], r['ru'])
 
 
 def _build(conn):
@@ -53,6 +56,28 @@ def _build(conn):
                           "ORDER BY (COALESCE(m.kind,'medical') <> 'medical'), a.master_id").fetchall():
         if r['master_id'] in masters:
             out.setdefault(r['alias_key'], (r['master_id'], masters[r['master_id']]))
+    # Decisions already made (never a guess): a printed spelling the Name Matching memory resolved (team-confirmed or
+    # importer-taught), and every printed spelling a loaded result was matched to — e.g. MCC's address-style names in
+    # the seat matrix are the same text MCC prints in its results. Only added when the standard name itself is a
+    # College Database name / alias; an existing exact key always wins.
+    extra = []
+    try:
+        for r in conn.execute("SELECT raw_key, std_name FROM pg_name_memory WHERE kind='college' AND status='ok' "
+                              "AND COALESCE(std_name,'') <> ''").fetchall():
+            extra.append((r['raw_key'], r['std_name']))
+        for r in conn.execute("SELECT DISTINCT institute_raw, institute FROM pg_results WHERE COALESCE(institute,'') <> '' "
+                              "AND COALESCE(section,'') <> 'dnb' AND COALESCE(institute_raw,'') <> ''").fetchall():
+            extra.append((norm(r['institute_raw']), r['institute']))
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        logging.warning("clean_names extra: %s", e)
+    for raw_key, std in extra:
+        hit = out.get(norm(std))
+        if raw_key and hit:
+            out.setdefault(raw_key, hit)
     return out
 
 
