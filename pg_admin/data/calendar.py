@@ -154,9 +154,34 @@ def _norm_label(t):
     return re.sub(r'[^a-z0-9]+', ' ', (t or '').lower()).strip()
 
 
+_SIDE = None
+
+
+def side_tag(text):
+    """Side list a step / notice belongs to — 'In-service quota', 'Management quota', 'NRI quota', 'All India seats'
+    — or '' for the main counselling (founder 2026-11-29: KEA's in-service schedule, news 521, overwrote five MAIN
+    Round 1 dates; AP's MQ notice did the same, 594). A text naming the main list too ('CQ and MQ', 'Competent
+    Authority') stays main."""
+    global _SIDE
+    import re
+    if _SIDE is None:
+        _SIDE = [(re.compile(r'\bin[\s-]*service\b', re.I), 'In-service quota'),
+                 (re.compile(r'\bmanagement\s+quota\b|\bMQ\b', re.I), 'Management quota'),
+                 (re.compile(r'\bNRI\b', re.I), 'NRI quota'),
+                 (re.compile(r'\ball[\s-]+india\s+seats\b', re.I), 'All India seats')]
+    t = text or ''
+    if re.search(r'\bCQ\b|competent\s+authority|non[\s-]*service', t, re.I):
+        return ''
+    for rx, tag in _SIDE:
+        if rx.search(t):
+            return tag
+    return ''
+
+
 def _key(rnd, event, label):
-    """Identity of a calendar entry: authority + round + step (+ label for 'other' steps)."""
-    return ((rnd or '').strip(), event, _norm_label(label) if event == 'other' else '')
+    """Identity of a calendar entry: authority + round + step (+ label for 'other' steps) + side list (a side-list step
+    — in-service / management quota / NRI / All India seats — is never the main round's step)."""
+    return ((rnd or '').strip(), event, _norm_label(label) if event == 'other' else '', side_tag(label))
 
 
 # Which row represents a step when old (pre-merge) data has several: active, newest notice, last edited.
@@ -453,23 +478,28 @@ def events_from_key_dates(key_dates, heading=''):
         rnd = norm_round(s.get('round') or e.get('round')) or _round_from_text(heading)
         if not rnd and ev in _ROUND_EVENTS:
             rnd = 'Round 1'
-        raw.append({'event': ev, 'round': rnd, 'label': EVENT_LABELS[ev],
+        tag = side_tag(heading)        # an in-service / MQ notice's dates are that list's steps, not the main round's
+        raw.append({'event': ev, 'round': rnd, 'label': f'{tag} — {EVENT_LABELS[ev]}' if tag else EVENT_LABELS[ev],
                     'start': (sd or ed).isoformat(), 'end': ed.isoformat() if (sd and ed and ed >= sd) else '',
                     'time': e.get('time') or s.get('time') or '', 'quote': 'Entered on the news form'})
     return clean_events(raw)
 
 
-def _step_row(conn, code, rnd, ev):
-    return conn.execute("SELECT * FROM pg_counselling_events WHERE authority_code = ? AND COALESCE(round,'') = ? "
-                        "AND event = ? AND is_active ORDER BY COALESCE(source_notice_date, DATE '1900-01-01') DESC, id DESC "
-                        "LIMIT 1", (code, rnd or '', ev)).fetchone()
+def _step_row(conn, code, rnd, ev, tag=''):
+    """The current entry for this round + step of the same list (main, or the same side list)."""
+    for r in conn.execute("SELECT * FROM pg_counselling_events WHERE authority_code = ? AND COALESCE(round,'') = ? "
+                          "AND event = ? AND is_active ORDER BY COALESCE(source_notice_date, DATE '1900-01-01') DESC, id DESC",
+                          (code, rnd or '', ev)).fetchall():
+        if side_tag(r['label']) == tag:
+            return r
+    return None
 
 
 def news_date_changes(conn, code, events):
     """[(event, existing_row | None, 'add' | 'update')] — only steps whose dates are missing or different."""
     out = []
     for e in events:
-        row = _step_row(conn, code, e['round'], e['event'])
+        row = _step_row(conn, code, e['round'], e['event'], side_tag(e.get('label')))
         if row:
             row = dict(row)
             if row['start_date'] == _d(e['start']) and (row.get('end_date') or None) == (_d(e['end']) if e['end'] else None):
