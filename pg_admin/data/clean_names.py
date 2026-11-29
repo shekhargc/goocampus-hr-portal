@@ -105,6 +105,14 @@ def lookup_fn(conn):
         if not name:
             return None, name or ''
         hit = m.get(norm(name))
+        if not hit and ',' in name:
+            # trailing address / state parts (MCC's seat matrix repeats the address, state lists add ", Odisha"):
+            # drop them one at a time, EXACT match only, never below "name, place" (two parts)
+            parts = [p for p in name.split(',')]
+            for k in range(len(parts) - 1, 1, -1):
+                hit = m.get(norm(','.join(parts[:k])))
+                if hit:
+                    break
         return hit if hit else (None, name)
     return f
 
