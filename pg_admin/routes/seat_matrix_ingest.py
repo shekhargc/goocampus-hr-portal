@@ -65,7 +65,7 @@ def api_seat_matrix_ingest():
     """POST /api/pg/seat-matrix/ingest  (X-News-Key)
     {body, year, section, authority_code, sort_order, source_file_name, pdf_name, pdf_b64,
      rows:[{...}], supersede:[body,...], notes,
-     round_no?, round_label?, list_type?, pdf_body?}
+     round_no?, round_label?, list_type?, pdf_body?, public_note?}
     round_no > 1 = a later round's seat list (e.g. MCC Round 2 clear vacancy): stored with superseded=2 so
     it never mixes into the Round-1 full matrix used by rankings / lists / predictor (2026-11-11)."""
     from pg_admin.routes.api_news_ingest import _ok
@@ -132,6 +132,9 @@ def api_seat_matrix_ingest():
         if pdf:
             conn.execute("UPDATE pg_seat_matrix_source SET pdf_data=?, pdf_content_type='application/pdf' "
                          "WHERE id=?", [pdf, sid])
+        if 'public_note' in d:     # caveat the website shows under this list (rounds[].note); '' clears it
+            conn.execute("UPDATE pg_seat_matrix_source SET public_note=? WHERE id=?",
+                         [(d.get('public_note') or '').strip()[:300], sid])
         new_codes = {(r.get('college_code') or '') for r in rows}
         if old and int(old['n'] or 0) and (int(old['n']) != len(rows) or int(old['s'] or 0) != seats
                                            or old_codes != new_codes):
