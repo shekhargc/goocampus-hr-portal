@@ -332,6 +332,27 @@ def api_pg_seat_matrix():
                      alt=('cutoff_institute', 'cutoff_course', 'cutoff_quota'))
         for r in out:
             r.pop('cutoff_quota', None)
+        # College Database clean name beside the authority's spelling (founder 2026-11-29); DNB hospitals keep theirs
+        from pg_admin.data.clean_names import lookup_fn
+        look = lookup_fn(conn)
+        for r in out:
+            cid, clean = look(r.get('college_name'))
+            if cid is None and r.get('cutoff_institute'):
+                cid, clean2 = look(r['cutoff_institute'])
+                clean = clean2 if cid else clean
+            if cid is None and (r.get('section') == 'dnb' or str(r.get('course_name') or '').startswith('DNB')):
+                clean = r.get('college_name') or ''
+            r['college_id'], r['college_clean'] = cid, clean
+        miss = {r['college_name'] for r in out if r['college_id'] is None and r.get('college_name')
+                and not str(r.get('course_name') or '').startswith('DNB')}
+        if miss:                              # MCC prints addresses: the Name Matching memory knows those spellings
+            from pg_admin.data.rank_engine import memory_std
+            std = memory_std(conn, miss)
+            for r in out:
+                if r['college_id'] is None and r.get('college_name') in std:
+                    cid, clean = look(std[r['college_name']])
+                    if cid:
+                        r['college_id'], r['college_clean'] = cid, clean
         return jsonify({
             'ok': True,
             'counselling_body': body, 'academic_year': year,

@@ -147,9 +147,15 @@ def rank_list(conn, *, key, rows, row_in_list, cat_ok25, c26, cats26, clinical, 
         if not d['_name']:
             names_needing_memory.add(d['_raw'])
     mem = memory_std(conn, names_needing_memory)
+    from pg_admin.data.clean_names import lookup_fn as _clean_lookup
+    look = _clean_lookup(conn)
     for code, d in by.items():
         nm = d['_name'] or mem.get(d['_raw']) or d['_raw']
         code_ck[code] = ck(nm)
+        cid, clean = look(nm)                    # College Database clean name (founder 2026-11-29)
+        if cid is None and d['_raw'] != nm:
+            cid, clean = look(d['_raw'])
+        d['college_id'], d['college_clean'] = cid, (clean if cid else d['college'])
     ck_code = {}
     for code, k in code_ck.items():
         ck_code.setdefault(k, code)
@@ -177,7 +183,9 @@ def rank_list(conn, *, key, rows, row_in_list, cat_ok25, c26, cats26, clinical, 
         if code is None:                         # a college only in 2026 results (no 2026 seat row matched)
             code = 'R26:' + (str(colk[1]) if isinstance(colk, tuple) else norm(colk)[:60])
             if code not in by:
+                _cid, _cl = look(v['name'])
                 by[code] = {'college_code': code, 'college': short_name(v['name']), 'state': v['state'],
+                            'college_id': _cid, 'college_clean': _cl if _cid else short_name(v['name']),
                             'institute_type': type_label(v['type']), 'seats': 0, 'hist': False, '_c': {course},
                             '_name': v['name'], '_raw': v['name'], 'from_results': True}
                 ck_code[colk] = code

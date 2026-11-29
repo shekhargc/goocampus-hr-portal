@@ -213,7 +213,15 @@ def for_users(conn, users, include_not_me=True):
                 if mk and mk['verdict'] == 'not_me' and not include_not_me:
                     continue
                 out[uid].append(_row(r, auths, mk))
+    # College Database clean name beside the published one (founder 2026-11-29); DNB hospitals keep theirs
+    from pg_admin.data.clean_names import lookup_fn
+    look = lookup_fn(conn)
     for uid in out:
+        for a in out[uid]:
+            dnb = a.get('program') == 'dnb'
+            a['college_id'], a['college_clean'] = (None, a['college']) if dnb else look(a['college'])
+            if a.get('prev_college'):
+                a['prev_college_clean'] = a['prev_college'] if dnb else look(a['prev_college'])[1]
         out[uid].sort(key=lambda a: (a['authority_code'] != 'mcc', -int(a['round_order'] or 0)))
     return out
 

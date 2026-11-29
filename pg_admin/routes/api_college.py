@@ -472,6 +472,8 @@ def _api_pg_fees_raw():
                 'seat_type': r['seat_type'], 'fee': _num(r['fee']),
                 'fee_year': r['fee_year'], 'fee_period': 'year',
                 **{k: r[k] for k in r.keys() if k.startswith('fee_') and k != 'fee_year'}}) for r in rows]
+        from pg_admin.data.clean_names import annotate as _clean_annotate
+        _clean_annotate(conn, out, field='institute')   # college_id + college_clean (founder 2026-11-29)
     except Exception as e:
         logging.error("api_pg_fees: %s", e)
         conn.close()
