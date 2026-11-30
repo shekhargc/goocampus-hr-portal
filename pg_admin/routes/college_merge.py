@@ -351,8 +351,12 @@ def college_merge_page():
 
 # ── merge ────────────────────────────────────────────────────────────────────
 def _std_name(conn, mid):
+    # The college's OWN first 2025 cut-off spelling wins over one moved in by a merge (2026-11-30: merging MCC's
+    # address-style duplicate #2785 into #2010 Mohali switched #2010's standard name to MCC's older alias, so the
+    # apply renamed Punjab result rows the preview said would stay — merged-in aliases carry "merged by" in note).
     r = conn.execute("SELECT alias_name FROM pg_college_alias WHERE master_id=? AND alias_source='cutoff' "
-                     "AND COALESCE(is_active,1)=1 ORDER BY id LIMIT 1", [mid]).fetchone()
+                     "AND COALESCE(is_active,1)=1 ORDER BY (COALESCE(note,'') LIKE ?), id LIMIT 1",
+                     [mid, '%merged by%']).fetchone()
     if r:
         return r['alias_name']
     r = conn.execute("SELECT college_name FROM pg_college_master WHERE id=?", [mid]).fetchone()
@@ -406,14 +410,17 @@ def _merge(conn, keep, dup, who, dry):
     links = [(t, col) for t, col in _ID_LINKS if _has_col(conn, t, col)]
     for t, col in links:
         c[f'{t}.{col}'] = n(f"SELECT COUNT(*) AS n FROM {t} WHERE {col}=?", [dup])
-    # the kept college's standard name AFTER the merge (its first 2025 cut-off spelling)
+    # the kept college's standard name AFTER the merge (its first 2025 cut-off spelling) — computed the same way for
+    # the preview and the apply; the apply refuses if the real result differs (2026-11-30)
+    predicted = std_before
+    if not conn.execute("SELECT 1 FROM pg_college_alias WHERE master_id=? AND alias_source='cutoff' "
+                        "AND COALESCE(is_active,1)=1", [keep]).fetchone():
+        r = conn.execute("SELECT alias_name FROM pg_college_alias WHERE master_id=? AND alias_source='cutoff' "
+                         "AND COALESCE(is_active,1)=1 ORDER BY (COALESCE(note,'') LIKE ?), id LIMIT 1",
+                         [dup, '%merged by%']).fetchone()
+        predicted = r['alias_name'] if r else std_before
     if dry:
-        std_after = std_before
-        if not conn.execute("SELECT 1 FROM pg_college_alias WHERE master_id=? AND alias_source='cutoff' "
-                            "AND COALESCE(is_active,1)=1", [keep]).fetchone():
-            r = conn.execute("SELECT alias_name FROM pg_college_alias WHERE master_id=? AND alias_source='cutoff' "
-                             "AND COALESCE(is_active,1)=1 ORDER BY id LIMIT 1", [dup]).fetchone()
-            std_after = r['alias_name'] if r else std_before
+        std_after = predicted
     old = [x for x in dup_names + [std_before]]
     cut_names = {r['institute'] for r in conn.execute(
         "SELECT DISTINCT institute FROM pg_cutoffs WHERE institute = ANY(?)", [old]).fetchall()}
@@ -455,6 +462,8 @@ def _merge(conn, keep, dup, who, dry):
         moved[f'{t}.{col}'] = [[r[k] for k in kc] for r in conn.execute(
             f"UPDATE {t} SET {col}=? WHERE {col}=? RETURNING {', '.join(kc)}", [keep, dup]).fetchall()]
     std_after = _std_name(conn, keep)
+    if std_after != predicted:      # never apply something the preview did not show
+        raise ValueError(f"standard name would become '{std_after}', the preview said '{predicted}' — nothing changed")
     old = [x for x in dup_names + [std_before] if x != std_after]
     moved['results'] = [[r['id'], r['institute']] for r in conn.execute(
         "SELECT id, institute FROM pg_results WHERE institute = ANY(?)", [old]).fetchall()]
