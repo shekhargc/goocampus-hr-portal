@@ -309,7 +309,14 @@ def api_pg_seat_matrix():
         conds.append("COALESCE(new_in_round,0) > 0")
     if q:
         fn, pn = smart_name_clause("college_name", q)
-        conds.append(f"({fn} OR college_code ILIKE ?)"); params.extend(pn + [f"%{q}%"])
+        _sc = get_db()
+        try:     # also find rows printed differently from the clean name the website shows (2026-11-30)
+            from pg_admin.data.clean_names import search_clause as _clean_search
+            cf, cp = _clean_search(_sc, "college_name", q)
+        finally:
+            _sc.close()
+        conds.append(f"({fn} OR college_code ILIKE ?{' OR ' + cf if cf else ''})")
+        params.extend(pn + [f"%{q}%"] + cp)
     where = " AND ".join(conds)
 
     conn = get_db()

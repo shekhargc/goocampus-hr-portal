@@ -120,7 +120,10 @@ def api_pg_cutoff_explorer():
         if course:
             frag, fp = smart_name_clause("c.course", course); where.append(frag); params.extend(fp)
         if q:
-            frag, fp = smart_name_clause("c.institute", q); where.append(frag); params.extend(fp)
+            frag, fp = smart_name_clause("c.institute", q)
+            from pg_admin.data.clean_names import search_clause as _clean_search
+            cf, cp = _clean_search(conn, "c.institute", q)   # + rows printed differently from the clean name (2026-11-30)
+            where.append(f"({frag} OR {cf})" if cf else frag); params.extend(fp + cp)
         wsql = " WHERE " + " AND ".join(where)
         grp = (" GROUP BY c.institute, c.course, c.authority, c.quota, c.category, c.degree, "
                "c.state, c.institute_type, c.r1, c.r2, c.r3, c.r4, c.stray, c.closing_rank, "
