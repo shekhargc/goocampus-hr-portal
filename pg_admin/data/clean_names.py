@@ -150,10 +150,8 @@ def _q_match(text, q):
     return len(d) >= 4 and d in tn.replace(' ', '')
 
 
-def raw_keys_for(conn, q):
-    """Normalised printed spellings (map keys) of every college whose CLEAN name matches q. [] = none / too generic."""
-    if not norm(q):
-        return []
+def _rev(conn):
+    """college id → (clean name, [normalised spellings]) from the cached map (rebuilt when the map changes)."""
     lookup_fn(conn)                                   # refresh the cached map when the College Database changed
     m = _STATE['map'] or {}
     rev = _STATE.get('rev')
@@ -162,6 +160,27 @@ def raw_keys_for(conn, q):
         for k, (cid, clean) in m.items():
             rev.setdefault(cid, (clean, []))[1].append(k)
         _STATE['rev'], _STATE['rev_v'] = rev, _STATE['version']
+    return rev
+
+
+def keys_for_id(conn, college_id):
+    """Every normalised spelling the lookup links to this College Database college (for its name history)."""
+    try:
+        return sorted((_rev(conn).get(college_id) or ('', []))[1])
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        logging.warning("clean_names.keys_for_id: %s", e)
+        return []
+
+
+def raw_keys_for(conn, q):
+    """Normalised printed spellings (map keys) of every college whose CLEAN name matches q. [] = none / too generic."""
+    if not norm(q):
+        return []
+    rev = _rev(conn)
     hits = [keys for cid, (clean, keys) in rev.items() if _q_match(clean, q)]
     if not hits or len(hits) > _SEARCH_MAX_COLLEGES:
         return []

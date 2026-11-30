@@ -150,6 +150,10 @@ def register_pg_admin(app):
                      college_master_admin.college_database_list, methods=['GET'])
     app.add_url_rule('/admin/pg/college-database/<int:master_id>', 'pg_college_profile',
                      college_master_admin.college_profile, methods=['GET'])
+    app.add_url_rule('/admin/pg/college-database/<int:master_id>/name-history', 'pg_college_name_history',
+                     college_master_admin.college_name_history, methods=['GET'])          # read-only (2026-11-30)
+    app.add_url_rule('/admin/pg/college-database/name-history.xlsx', 'pg_college_name_history_xlsx',
+                     college_master_admin.college_name_history_xlsx, methods=['GET'])
     app.add_url_rule('/admin/pg/college-database/<int:master_id>/edit', 'pg_college_edit',
                      college_master_admin.college_edit, methods=['GET'])
     app.add_url_rule('/admin/pg/college-database/<int:master_id>/save', 'pg_college_edit_save',
