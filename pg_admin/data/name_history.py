@@ -64,8 +64,9 @@ def _how(mem, spelling, authority=''):
         return f"Team-confirmed by {e['confirmed_by'] or '—'} on {(e['confirmed_at'] or '')[:10]}"
     if e['status'] != 'ok':
         return f"Waiting in Name Matching ({e['status']})"
-    return {'importer': 'Matched by the importer', 'seed': 'Seeded list', 'auto': 'Matched automatically'}.get(
-        e['how'], f"Matched ({e['how']})")
+    return {'importer': 'Matched by the importer (reader)', 'seed_alias': 'Known College Database spelling',
+            'exact': 'Exact name match', 'fuzzy': 'Close-spelling match (automatic)',
+            'auto': 'Matched automatically'}.get(e['how'], f"Matched ({e['how']})")
 
 
 def sightings(conn, master_id=None):
