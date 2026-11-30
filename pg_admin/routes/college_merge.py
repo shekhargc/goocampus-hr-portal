@@ -761,6 +761,62 @@ def college_merge_undo():
         conn.close()
 
 
+# ── add ONE college (founder 2026-11-30: colleges with seats but no College Database entry) ────────────────
+@login_required
+def college_add():
+    """POST JSON {colleges: [{name, kind ('medical'|'dnb'), city, state, college_type}], dry_run}. Adds a College
+    Database entry + its canonical name. Never touches existing colleges: refused when a college of the same kind
+    already has that name (or that name as a remembered spelling). Each addition is logged."""
+    u = _admin()
+    if not u:
+        return jsonify({'ok': False, 'error': 'admin only'}), 403
+    body = request.get_json(silent=True) or {}
+    dry = bool(body.get('dry_run'))
+    conn = get_db()
+    done, skipped = [], []
+    try:
+        for it in body.get('colleges') or []:
+            name = re.sub(r'\s+', ' ', (it.get('name') or '')).strip()
+            kind = (it.get('kind') or 'medical').strip().lower()
+            city, state = (it.get('city') or '').strip(), (it.get('state') or '').strip()
+            ctype = (it.get('college_type') or '').strip()
+            if not name or ',' not in name or kind not in ('medical', 'dnb') or not state:
+                skipped.append({'name': name, 'why': 'needs "Name, City", kind medical/dnb and a state'})
+                continue
+            k = norm(name)
+            hit = conn.execute(
+                "SELECT m.id FROM pg_college_master m WHERE COALESCE(m.kind,'medical')=? AND m.kind<>'merged' AND ("
+                "btrim(regexp_replace(lower(m.college_name), '[^a-z0-9]+', ' ', 'g'))=? OR EXISTS (SELECT 1 FROM "
+                "pg_college_alias a WHERE a.master_id=m.id AND COALESCE(a.is_active,1)=1 AND a.alias_key=?)) LIMIT 1",
+                [kind, k, k]).fetchone()
+            if hit:
+                skipped.append({'name': name, 'why': f"already in the College Database (#{hit['id']})"})
+                continue
+            if dry:
+                done.append({'name': name, 'kind': kind, 'state': state})
+                continue
+            mid = conn.execute(
+                "INSERT INTO pg_college_master (kind, master_key, college_name, city, state, country, college_type) "
+                "VALUES (?,?,?,?,?,?,?) RETURNING id",
+                [kind, k + '|' + norm(state), name, city, state, 'India', ctype]).fetchone()['id']
+            conn.execute("INSERT INTO pg_college_alias (master_id, alias_name, alias_key, alias_source, note) VALUES (?,?,?,?,?)",
+                         [mid, name, k, 'canonical', f"added {time.strftime('%Y-%m-%d')} by {_who(u)}"])
+            conn.execute("INSERT INTO pg_college_merge_log (keep_id, dup_id, keep_name, dup_name, action, done_by, detail) "
+                         "VALUES (?,?,?,?,?,?,?)", [mid, None, name, '', 'add', _who(u),
+                                                    json.dumps({'kind': kind, 'city': city, 'state': state})])
+            done.append({'id': mid, 'name': name, 'kind': kind})
+        if not dry:
+            conn.commit()
+        return jsonify({'ok': True, 'dry_run': dry, 'done': done, 'skipped': skipped})
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logging.error("college_add: %s", e)
+        return jsonify({'ok': False, 'error': str(e)})
+    finally:
+        conn.close()
+
+
 # ── clean display names (founder 2026-11-27: one clean name everywhere, every old spelling remembered) ─────
 @login_required
 def college_rename_bulk():

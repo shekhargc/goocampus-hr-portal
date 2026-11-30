@@ -142,6 +142,8 @@ def register_pg_admin(app):
                      college_merge.college_merge_undo, methods=['GET', 'POST'])
     app.add_url_rule('/admin/pg/college-merge/rename', 'pg_college_merge_rename',
                      college_merge.college_rename_bulk, methods=['POST'])
+    app.add_url_rule('/admin/pg/college-merge/add', 'pg_college_merge_add',
+                     college_merge.college_add, methods=['POST'])
     app.add_url_rule('/admin/pg/college-dupes', 'pg_college_dupes',
                      college_master_admin.college_dupes, methods=['GET'])
     app.add_url_rule('/admin/pg/college-dupes/merge', 'pg_college_dupes_merge',
