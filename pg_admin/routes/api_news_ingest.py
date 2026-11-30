@@ -770,6 +770,50 @@ def api_seatmatrix_dump():
                 f = r.get_json() or {}
             return jsonify({'ok': True, 'total_matched': f.get('total_matched'), 'seats_matched': f.get('seats_matched'),
                             'rows': (f.get('rows') or [])[:int(request.args.get('n') or 5)]})
+        if request.args.get('namemapdiff'):     # clean-name lookup: old vs new (medical beats DNB + twins), read-only (2026-11-30)
+            from pg_admin.data import clean_names as _CN
+            old, new = _CN._build(conn, legacy=True), _CN._build(conn)
+            kinds = {r['id']: r['kind'] for r in conn.execute(
+                "SELECT id, COALESCE(kind,'medical') AS kind FROM pg_college_master").fetchall()}
+            pairs = {}
+            for k in set(old) | set(new):
+                o, n = old.get(k), new.get(k)
+                if (o or (None,))[0] != (n or (None,))[0]:
+                    p = pairs.setdefault((o and o[0], n and n[0]), {
+                        'old_id': o and o[0], 'old_name': o and o[1], 'old_kind': o and kinds.get(o[0]),
+                        'new_id': n and n[0], 'new_name': n and n[1], 'new_kind': n and kinds.get(n[0]), 'keys': []})
+                    p['keys'].append(k)
+            # where those spellings are used (rows), so the preview shows what actually changes on screen
+            allk = [k for p in pairs.values() for k in p['keys']]
+            use = {}
+            if allk:
+                for sql, label in (
+                        ("SELECT {n} AS k, COUNT(*) AS c FROM pg_results WHERE COALESCE(section,'')<>'dnb' AND {n} = ANY(?) GROUP BY 1", 'results'),
+                        ("SELECT {n} AS k, COUNT(*) AS c FROM pg_results WHERE COALESCE(section,'')='dnb' AND {n} = ANY(?) GROUP BY 1", 'results_dnb'),
+                        ("SELECT {n} AS k, COUNT(*) AS c FROM pg_seat_matrix WHERE {n} = ANY(?) GROUP BY 1", 'seat_matrix'),
+                        ("SELECT {n} AS k, COUNT(*) AS c FROM pg_cutoffs WHERE {n} = ANY(?) GROUP BY 1", 'cutoffs')):
+                    cols = {'results': ('institute', 'institute_raw'), 'results_dnb': ('institute', 'institute_raw'),
+                            'seat_matrix': ('cutoff_institute', 'college_name'), 'cutoffs': ('institute',)}[label]
+                    for c in cols:
+                        nexpr = "btrim(regexp_replace(lower(COALESCE(%s,'')), '[^a-z0-9]+', ' ', 'g'))" % c
+                        try:
+                            for r in conn.execute(sql.format(n=nexpr), [allk]).fetchall():
+                                use.setdefault(r['k'], {}).setdefault(label, 0)
+                                use[r['k']][label] += int(r['c'])
+                        except Exception as e:
+                            conn.rollback()
+                            use.setdefault('_err', {})[label] = str(e)[:200]
+            out = []
+            for p in pairs.values():
+                u = {}
+                for k in p['keys']:
+                    for lab, c in (use.get(k) or {}).items():
+                        u[lab] = u.get(lab, 0) + c
+                p['rows'] = u
+                out.append(p)
+            out.sort(key=lambda p: (-sum(p['rows'].values()), str(p['old_name'])))
+            return jsonify({'ok': True, 'changed_keys': len(allk), 'pairs': len(out), 'err': use.get('_err'),
+                            'list': out})
         if request.args.get('audit'):           # pipeline health check by part, read-only (2026-11-06)
             return jsonify(_pipeline_audit(conn, request.args.get('audit'), request.args.get('auth') or ''))
         if request.args.get('sources') == '1':  # seat-matrix source files and their flags (read-only)
