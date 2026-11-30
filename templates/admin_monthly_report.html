@@ -45,19 +45,23 @@
                 <th>Balance Start</th>
                 <th>Balance Available</th>
                 <th>Days Taken</th>
+                {% if exit_rule %}<th>Days After Exit</th>{% endif %}
                 <th>Salary Deduction</th>
             </tr>
         </thead>
         <tbody>
             {% for row in report_data %}
             <tr>
-                <td><strong>{{ row.name }}</strong></td>
+                <td><strong>{{ row.name }}</strong>
+                    {% if row.exit_date %}<div style="font-size:0.75rem;color:#991b1b;font-weight:600;">Left · last working day {{ row.exit_date }}</div>{% endif %}
+                    {% if row.ignored_after_exit %}<div style="font-size:0.72rem;color:var(--gray-500);">{{ row.ignored_after_exit }} leave day(s) after the exit date not counted</div>{% endif %}</td>
                 <td>{{ row.emp_code }}</td>
                 <td>{{ row.department }}</td>
                 <td>{{ row.monthly_allocation }}</td>
                 <td>{{ row.balance_start }}</td>
                 <td>{{ row.balance_available }}</td>
                 <td>{{ row.days_taken }}</td>
+                {% if exit_rule %}<td>{{ row.exit_days if row.exit_days else '-' }}</td>{% endif %}
                 <td>
                     {% if row.deduction > 0 %}
                     <strong style="color: var(--danger);">{{ row.deduction }} days</strong>

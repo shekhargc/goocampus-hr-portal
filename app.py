@@ -681,6 +681,83 @@ def leave_month_figures(employee_id, year, month):
                   'deduction': 0.0, 'balance_end': alloc_m}
     return result
 
+
+# ── Exit date → leave / attendance / payroll (founder 2026-11-27) ──────────────────────────────
+# From this month on, an employee's Last working day decides the month they leave in: the calendar
+# days after it are deducted automatically ("days after exit"), and any leave dated after it is
+# ignored — HR no longer applies leave from the exit date to month end (that double-deducted).
+# Earlier months are left exactly as they were.
+EXIT_RULE_FROM = '2026-11'
+
+
+def _exit_date_of(emp):
+    """Last working day of someone who has left (None if active / not set)."""
+    try:
+        if not emp or int(emp['is_active'] or 0):
+            return None
+        v = str(emp['last_working_day'] or '').strip()[:10]
+        return datetime.strptime(v, '%Y-%m-%d').date() if v else None
+    except Exception:
+        return None
+
+
+def exit_rule_applies(year, month):
+    return f'{year:04d}-{month:02d}' >= EXIT_RULE_FROM
+
+
+def leaver_month_employees(conn, year, month):
+    """Employees who LEFT during this month (last working day in the month), for the reports."""
+    if not exit_rule_applies(year, month):
+        return []
+    first = f'{year:04d}-{month:02d}-01'
+    last = f'{year:04d}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}'
+    try:
+        return conn.execute(
+            "SELECT * FROM employees WHERE COALESCE(is_active, 0) = 0 AND COALESCE(emp_code,'') <> 'admin' "
+            "AND last_working_day IS NOT NULL AND last_working_day <> '' "
+            "AND SUBSTR(last_working_day, 1, 10) BETWEEN ? AND ? ORDER BY name", (first, last)).fetchall()
+    except Exception as e:
+        logging.error(f"leaver_month_employees: {e}")
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return []
+
+
+def leave_month_figures_exit(emp, year, month):
+    """leave_month_figures + the exit rule. Extra keys:
+       exit_date, exit_days (calendar days after the exit date this month), ignored_after_exit (leave
+       days dated after the exit date, not counted), leave_deduction (LOP from leave only),
+       deduction (= leave_deduction + exit_days — the month's total salary-deduction days)."""
+    fig = dict(leave_month_figures(emp['id'], year, month))
+    fig.update(exit_date=None, exit_days=0, ignored_after_exit=0.0, leave_deduction=fig['deduction'])
+    if not exit_rule_applies(year, month):
+        return fig
+    lwd = _exit_date_of(emp)
+    if not lwd or (lwd.year, lwd.month) != (year, month):
+        return fig
+    ndays = calendar.monthrange(year, month)[1]
+    conn = get_db()
+    try:
+        r = conn.execute("SELECT SUM(days) AS d FROM leave_records WHERE employee_id = ? AND status = 'approved' "
+                         "AND SUBSTR(leave_date, 1, 10) > ? AND SUBSTR(leave_date, 1, 10) <= ?",
+                         (emp['id'], lwd.strftime('%Y-%m-%d'), f'{year:04d}-{month:02d}-{ndays:02d}')).fetchone()
+        after = float((r['d'] if r else 0) or 0)
+    except Exception as e:
+        logging.error(f"leave_month_figures_exit: {e}")
+        after = 0.0
+    finally:
+        conn.close()
+    taken = max(0.0, float(fig['days_taken']) - after)
+    leave_ded = max(0.0, taken - float(fig['balance_available']))
+    exit_days = ndays - lwd.day
+    fig.update(exit_date=lwd, exit_days=exit_days, ignored_after_exit=after, days_taken=taken,
+               leave_deduction=leave_ded, deduction=leave_ded + exit_days,
+               balance_end=max(0.0, float(fig['balance_available']) - taken))
+    return fig
+
+
 def get_leaves_for_month(employee_id, year, month):
     """Get all approved leaves for a specific month"""
     conn = get_db()
@@ -13354,8 +13431,12 @@ def hr_attendance_calendar():
     now = datetime.now()
     year = request.args.get('year', type=int) or now.year
     month = request.args.get('month', type=int) or now.month
-    emp = conn.execute("SELECT id, name, department, emp_code, photo_url FROM employees WHERE id = ?",
-                       (emp_id,)).fetchone() if emp_id else None
+    # From Nov-2026: someone who left this month can still be picked, and the days after their
+    # last working day show as "Left".
+    employees = list(employees) + [{'id': r['id'], 'name': f"{r['name']} (left)", 'department': r['department']}
+                                   for r in leaver_month_employees(conn, year, month)]
+    emp = conn.execute("SELECT id, name, department, emp_code, photo_url, is_active, last_working_day "
+                       "FROM employees WHERE id = ?", (emp_id,)).fetchone() if emp_id else None
 
     first = f'{year}-{month:02d}-01'
     ndays = _cal.monthrange(year, month)[1]
@@ -13437,6 +13518,10 @@ def hr_attendance_calendar():
             logging.error(f"hr_attendance_calendar: {e}")
             try: conn.rollback()
             except Exception: pass
+        _lwd = _exit_date_of(emp) if (emp and exit_rule_applies(year, month)) else None
+        if _lwd and (_lwd.year, _lwd.month) == (year, month):
+            for dnum in range(_lwd.day + 1, ndays + 1):
+                days[dnum] = {'code': 'exited', 'label': 'Left', 'extra': 'After last working day'}
     conn.close()
 
     # Inferred "Present": a past/today working day with no leave / WFH / travel /
@@ -15621,13 +15706,16 @@ def admin_monthly_report():
 
     conn = get_db()
     employees = conn.execute("SELECT * FROM employees WHERE is_active = 1 AND emp_code != 'admin' ORDER BY name").fetchall()
+    # From Nov-2026: people who left this month stay on the report, with the days after exit deducted.
+    employees = list(employees) + list(leaver_month_employees(conn, year, month))
 
     report_data = []
     for emp in employees:
         # Per-month figures under the accrual+accumulation rule: this month's
         # allocation + accumulated surplus (deficit never carries) − taken;
-        # excess is the salary deduction. See leave_month_figures().
-        fig = leave_month_figures(emp['id'], year, month)
+        # excess is the salary deduction. See leave_month_figures(); the exit
+        # rule adds the days after an employee's last working day.
+        fig = leave_month_figures_exit(emp, year, month)
         report_data.append({
             'name': emp['name'],
             'emp_code': emp['emp_code'],
@@ -15636,6 +15724,9 @@ def admin_monthly_report():
             'balance_start': round(fig['balance_start'], 2),
             'balance_available': round(fig['balance_available'], 2),
             'days_taken': round(fig['days_taken'], 2),
+            'exit_date': fig['exit_date'].strftime('%d %b %Y') if fig['exit_date'] else '',
+            'exit_days': fig['exit_days'],
+            'ignored_after_exit': round(fig['ignored_after_exit'], 2),
             'deduction': round(fig['deduction'], 2)
         })
 
@@ -15649,6 +15740,7 @@ def admin_monthly_report():
                          month=month,
                          month_name=month_name,
                          report_data=report_data,
+                         exit_rule=exit_rule_applies(year, month),
                     active_section='hr')
 
 @app.route('/admin/monthly-report/download')
@@ -15660,6 +15752,8 @@ def admin_monthly_report_download():
 
     conn = get_db()
     employees = conn.execute("SELECT * FROM employees WHERE is_active = 1 AND emp_code != 'admin' ORDER BY name").fetchall()
+    employees = list(employees) + list(leaver_month_employees(conn, year, month))
+    exit_rule = exit_rule_applies(year, month)
 
     if file_format == 'xlsx':
         wb = Workbook()
@@ -15668,6 +15762,8 @@ def admin_monthly_report_download():
 
         # Headers
         headers = ['Name', 'Employee Code', 'Department', 'Monthly Allocation', 'Balance Start', 'Balance Available', 'Days Taken', 'Salary Deduction']
+        if exit_rule:
+            headers += ['Last Working Day', 'Days After Exit']
         ws.append(headers)
 
         # Style headers
@@ -15681,8 +15777,8 @@ def admin_monthly_report_download():
 
         # Data — same accrual+accumulation rule as the on-screen report.
         for emp in employees:
-            fig = leave_month_figures(emp['id'], year, month)
-            ws.append([
+            fig = leave_month_figures_exit(emp, year, month)
+            row = [
                 emp['name'],
                 emp['emp_code'],
                 emp['department'],
@@ -15691,7 +15787,10 @@ def admin_monthly_report_download():
                 round(fig['balance_available'], 2),
                 round(fig['days_taken'], 2),
                 round(fig['deduction'], 2)
-            ])
+            ]
+            if exit_rule:
+                row += [fig['exit_date'].strftime('%d-%m-%Y') if fig['exit_date'] else '', fig['exit_days'] or '']
+            ws.append(row)
 
         # Adjust column widths
         ws.column_dimensions['A'].width = 20
@@ -52115,6 +52214,7 @@ ACCESS_ROUTE_MAP = {
     'hr_payroll_recalc':                  _ap('hr', 'payroll', 'edit'),
     'hr_payroll_status':                  _ap('hr', 'payroll', 'edit'),
     'hr_payroll_export':                  _ap('hr', 'payroll', 'edit'),
+    'hr_payroll_finance_mail':            _ap('hr', 'payroll', 'edit'),
     'hr_payroll_access_log':              _ap('hr', 'payroll', 'edit'),
     'hr_payroll_notify':                  _ap('hr', 'payroll', 'edit'),
     'hr_payroll_import':                 _ap('hr', 'payroll', 'edit'),

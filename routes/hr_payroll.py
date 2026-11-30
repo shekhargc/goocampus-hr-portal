@@ -39,6 +39,7 @@ import io
 import json
 import logging
 import math
+import os
 import random
 from datetime import datetime, timedelta, date
 from decimal import Decimal, ROUND_HALF_UP
@@ -297,6 +298,10 @@ def _ensure(conn):
             sent_by_name TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''',
         # Per-month list from an imported salary statement: 'add' = include (e.g. an ex-employee who was
         # paid that month), 'skip' = leave out (on the portal but not paid that month).
+        f'''CREATE TABLE IF NOT EXISTS payroll_finance_mail (
+            id {pk},
+            run_id INTEGER NOT NULL, to_email TEXT, status TEXT, reason TEXT, sent_by_name TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''',
         '''CREATE TABLE IF NOT EXISTS payroll_run_people (
             run_id INTEGER NOT NULL, employee_id INTEGER NOT NULL, mode TEXT NOT NULL,
             PRIMARY KEY (run_id, employee_id))''',
@@ -517,8 +522,21 @@ def _leave_figures(employee_id, year, month):
     a = _app()
     lop = taken = bal = 0.0
     try:
-        f = a.leave_month_figures(employee_id, year, month)
-        lop, taken = _f(f.get('deduction')), _f(f.get('days_taken'))
+        # Exit rule (from Nov-2026): leave dated after the last working day is ignored. The days after it
+        # are not LOP here — the slip already stops at the last working day (eligible days).
+        emp = None
+        if hasattr(a, 'leave_month_figures_exit'):
+            c = get_db()
+            try:
+                emp = c.execute("SELECT * FROM employees WHERE id = ?", (employee_id,)).fetchone()
+            finally:
+                c.close()
+        if emp is not None:
+            f = a.leave_month_figures_exit(emp, year, month)
+            lop, taken = _f(f.get('leave_deduction')), _f(f.get('days_taken'))
+        else:
+            f = a.leave_month_figures(employee_id, year, month)
+            lop, taken = _f(f.get('deduction')), _f(f.get('days_taken'))
     except Exception as e:
         logging.warning(f"payroll leave_month_figures {employee_id}: {e}")
     try:
@@ -769,6 +787,10 @@ def payroll_run(run_id):
         skip_ids = {r['employee_id'] for r in conn.execute(
             "SELECT employee_id FROM payroll_run_people WHERE run_id = ? AND mode = 'skip'", (run_id,)).fetchall()}
         missing = [e for e in missing if e['id'] not in skip_ids]
+        fin = _finance_mail_log(conn, run_id)
+        if fin:
+            t = _as_dt(fin.get('created_at'))
+            fin['ist'] = (t + timedelta(hours=5, minutes=30)).strftime('%d %b, %I:%M %p') if t else ''
         rules = rules_for(conn, run['period'])
         views = {r['payslip_id']: r['c'] for r in conn.execute(
             "SELECT payslip_id, COUNT(*) AS c FROM payslip_access_log WHERE action IN ('view','download') "
@@ -796,7 +818,8 @@ def payroll_run(run_id):
                 'total_deductions', 'net_pay', 'lop_days']
     totals = {k: sum(_f(s.get(k)) for s in slips) for k in tot_keys}
     return render_template('hr_payroll_run.html', user=user, run=run, slips=slips, totals=totals,
-                           missing=missing, left_out=left_out, rules=rules, period_label=period_label, fy_label=fy_label,
+                           missing=missing, left_out=left_out, fin=fin, finance_email=FINANCE_EMAIL,
+                           rules=rules, period_label=period_label, fy_label=fy_label,
                            inr=inr, manual_fields=MANUAL_DEDUCTIONS, active_section='hr')
 
 
@@ -871,6 +894,7 @@ def payroll_status(run_id):
     if deny:
         return deny
     action = request.form.get('action')
+    mail_finance = False
     conn = get_db()
     try:
         _ensure(conn)
@@ -882,6 +906,7 @@ def payroll_status(run_id):
             conn.execute("UPDATE payroll_runs SET status = 'finalised', finalised_by_name = ?, "
                          "finalised_at = CURRENT_TIMESTAMP WHERE id = ?", (who, run_id))
             msg = f'{label} finalised — figures are locked. Release when ready for employees to see.'
+            mail_finance = True
         elif action == 'release' and st == 'finalised':
             conn.execute("UPDATE payroll_runs SET status = 'released', released_by_name = ?, "
                          "released_at = CURRENT_TIMESTAMP WHERE id = ?", (who, run_id))
@@ -903,14 +928,110 @@ def payroll_status(run_id):
     finally:
         conn.close()
     flash(msg, 'success')
+    if mail_finance:
+        # Finalising = final approval → finance gets the Excel straight away (founder 2026-11-27).
+        ok, m = send_payroll_to_finance(run_id, user, reason='finalised')
+        flash(m, 'success' if ok else 'error')
     return redirect(url_for('hr_payroll_run', run_id=run_id))
 
 
+def _summary_sheet(ws, run, slips, user=None):
+    """Sheet 1 of the payroll Excel (founder 2026-11-27, for the finance team): per person, how the
+    days to pay were worked out (leave taken → adjusted from balance → LOP; days not employed because of
+    joining / exit), the leave balance left, and gross → deductions → final net salary."""
+    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+    from openpyxl.utils import get_column_letter
+    label = period_label(run['period'])
+    status = (run['status'] or '').title()
+    ws.title = 'Payroll Summary'
+    ws.append([f"Payroll Summary — {label}"])
+    ws['A1'].font = Font(bold=True, size=14, color='1E3A8A')
+    note = f"Status: {status}"
+    if run['status'] == 'draft':
+        note += ' — DRAFT, figures may still change'
+    note += f"   ·   Downloaded {ist_now().strftime('%d %b %Y, %I:%M %p')} IST"
+    if user and user.get('name'):
+        note += f" by {user.get('name')}"
+    ws.append([note])
+    ws['A2'].font = Font(italic=True, color='B45309' if run['status'] == 'draft' else '475569')
+    ws.append([])
+    head = ['Sl', 'Code', 'Employee', 'Designation', 'Status', 'Days in month', 'Days employed',
+            'Not employed (joined / left)', 'Leave taken', 'Leave adjusted from balance', 'LOP (unpaid leave)',
+            'Total days deducted', 'Days paid', 'Leave balance left', 'Monthly gross', 'Earned gross',
+            'PF', 'PT', 'ESI', 'TDS', 'Salary advance', 'Other deductions (incl. KLWF)', 'Total deductions',
+            'Final net salary', 'Bank A/c No.']
+    ws.append(head)
+    hr = ws.max_row
+    for c in ws[hr]:
+        c.font = Font(bold=True, color='FFFFFF')
+        c.fill = PatternFill('solid', fgColor='1E3A8A')
+        c.alignment = Alignment(wrap_text=True, vertical='center', horizontal='center')
+    ws.row_dimensions[hr].height = 42
+    tot = {k: 0.0 for k in ('dim', 'elig', 'notemp', 'taken', 'adj', 'lop', 'ded', 'paid', 'full', 'gross', 'pf',
+                             'pt', 'esi', 'tds', 'adv', 'oth', 'tdd', 'net')}
+
+    def n(v):
+        v = _f(v)
+        return int(v) if v == int(v) else round(v, 2)
+    for i, s in enumerate(slips, 1):
+        dim, elig, lop, paid = _f(s['days_in_month']), _f(s['eligible_days']), _f(s['lop_days']), _f(s['paid_days'])
+        taken = _f(s.get('leave_taken'))
+        notemp = max(0.0, dim - elig)
+        adj = max(0.0, taken - lop)
+        ded = max(0.0, dim - paid)
+        oth = rh(s['other_deductions']) + rh(s['klwf'])
+        st = 'Joined this month' if notemp and not lop and str(s.get('joining_date') or '')[:7] == run['period'] else ''
+        if notemp and not st:
+            st = 'Left / part month'
+        row = dict(dim=dim, elig=elig, notemp=notemp, taken=taken, adj=adj, lop=lop, ded=ded, paid=paid,
+                   full=rh(s['full_gross']), gross=rh(s['gross']), pf=rh(s['pf']), pt=rh(s['pt']), esi=rh(s['esi']),
+                   tds=rh(s['tds']), adv=rh(s['salary_advance']), oth=oth, tdd=rh(s['total_deductions']),
+                   net=rh(s['net_pay']))
+        for k in tot:
+            tot[k] += row[k]
+        ws.append([i, s['emp_code'], s['emp_name'], s['designation'], st or 'Full month',
+                   n(dim), n(elig), n(notemp), n(taken), n(adj), n(lop), n(ded), n(paid), n(s.get('leave_balance')),
+                   row['full'], row['gross'], row['pf'], row['pt'], row['esi'], row['tds'], row['adv'], row['oth'],
+                   row['tdd'], row['net'], s['bank_account'] or ''])
+        if ded:
+            ws.cell(ws.max_row, 12).font = Font(bold=True, color='B91C1C')
+        ws.cell(ws.max_row, 24).font = Font(bold=True)
+    ws.append([])
+    ws.append(['', '', f'TOTAL ({len(slips)} employees)', '', '', '', '', n(tot['notemp']), n(tot['taken']),
+               n(tot['adj']), n(tot['lop']), n(tot['ded']), n(tot['paid']), '', tot['full'], tot['gross'], tot['pf'],
+               tot['pt'], tot['esi'], tot['tds'], tot['adv'], tot['oth'], tot['tdd'], tot['net'], ''])
+    thin = Side(style='thin', color='94A3B8')
+    for c in ws[ws.max_row]:
+        c.font = Font(bold=True)
+        c.border = Border(top=thin)
+    for r in ws.iter_rows(min_row=hr + 1, max_row=ws.max_row, min_col=15, max_col=24):
+        for c in r:
+            c.number_format = '#,##,##0'
+    ws.append([])
+    for line in (
+        'How to read: Days paid = Days in month − Total days deducted.',
+        'Total days deducted = Not employed (before joining / after the last working day) + LOP (unpaid leave).',
+        'Leave taken first uses the leave balance ("adjusted from balance"); only leave beyond the balance is LOP.',
+        'Earned gross = Monthly gross × Days paid ÷ Days in month. Final net salary = Earned gross − Total deductions.',
+    ):
+        ws.append([line])
+        ws.cell(ws.max_row, 1).font = Font(italic=True, color='475569')
+    ws.freeze_panes = ws.cell(hr + 1, 4)
+    for i, w in enumerate([5, 10, 26, 28, 16] + [11] * 9 + [13] * 10 + [18], 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+
+
 def payroll_export(run_id):
-    """Salary statement for the month as Excel — same column order as the founder's sheet."""
+    """Payroll Excel: sheet 1 = Payroll Summary (finance), sheet 2 = salary statement in the
+    founder's column order."""
     user, deny = _require_manager()
     if deny:
         return deny
+    return _payroll_excel(run_id, user)
+
+
+def _payroll_excel(run_id, user, as_bytes=False):
+    """Build the two-sheet payroll Excel (a download, or (run, slips, bytes) for the finance email)."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, Alignment, PatternFill
     conn = get_db()
@@ -924,7 +1045,8 @@ def payroll_export(run_id):
     finally:
         conn.close()
     wb = Workbook()
-    ws = wb.active
+    _summary_sheet(wb.active, run, slips, user)
+    ws = wb.create_sheet()
     ws.title = f"Salary {period_label(run['period'])}"[:31]
     ws.append([f"Salary Statement for the month of : {period_label(run['period'])}  ({run['status'].title()})"])
     ws['A1'].font = Font(bold=True, size=12)
@@ -954,9 +1076,106 @@ def payroll_export(run_id):
         ws.column_dimensions[get_column_letter(i)].width = w
     buf = io.BytesIO()
     wb.save(buf)
+    if as_bytes:
+        return dict(run), slips, buf.getvalue()
     buf.seek(0)
-    return send_file(buf, as_attachment=True, download_name=f"Salary-Statement-{run['period']}.xlsx",
+    return send_file(buf, as_attachment=True, download_name=f"Payroll-{run['period']}.xlsx",
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+# ── Email the payroll Excel to finance when a month is finalised (founder 2026-11-27) ──────────────
+FINANCE_EMAIL = (os.environ.get('PAYROLL_FINANCE_EMAIL') or 'finance@goocampus.in').strip()
+
+
+def _finance_mail_log(conn, run_id):
+    try:
+        r = conn.execute("SELECT * FROM payroll_finance_mail WHERE run_id = ? AND status = 'sent' "
+                         "ORDER BY id DESC LIMIT 1", (run_id,)).fetchone()
+        return dict(r) if r else None
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def send_payroll_to_finance(run_id, user, reason='finalised'):
+    """Email the two-sheet payroll Excel to finance. Returns (ok, message). Never raises."""
+    try:
+        run, slips, data = _payroll_excel(run_id, user, as_bytes=True)
+    except Exception as e:
+        logging.error(f"payroll finance excel {run_id}: {e}")
+        return False, 'Could not build the Excel for finance.'
+    label = period_label(run['period'])
+    gross = sum(rh(s['gross']) for s in slips)
+    ded = sum(rh(s['total_deductions']) for s in slips)
+    net = sum(rh(s['net_pay']) for s in slips)
+    lop = sum(_f(s['lop_days']) for s in slips)
+    who = (user or {}).get('name') or 'HR'
+    again = ' (updated)' if reason == 'resend' else ''
+    html = f'''<html><body style="font-family:Arial,sans-serif;color:#333;line-height:1.6;margin:0;padding:0;background:#f5f5f5;">
+  <div style="max-width:600px;margin:0 auto;background:#fff;">
+    <div style="background-color:#1e3a5f;padding:20px;text-align:center;"><h1 style="color:white;margin:0;font-size:21px;">GooCampus Edu Solutions</h1></div>
+    <div style="padding:28px;">
+      <h2 style="color:#1e3a5f;margin-top:0;">Payroll — {label}{again}</h2>
+      <p>The payroll for <strong>{label}</strong> has been finalised by {who}. The Excel is attached:
+      sheet 1 <strong>Payroll Summary</strong> (days, leave adjusted, LOP, days paid, leave balance, net salary per person),
+      sheet 2 the full salary statement.</p>
+      <table style="border-collapse:collapse;font-size:14px;margin:16px 0;">
+        <tr><td style="padding:6px 14px 6px 0;color:#666;">Employees</td><td style="padding:6px 0;"><strong>{len(slips)}</strong></td></tr>
+        <tr><td style="padding:6px 14px 6px 0;color:#666;">Total earned gross</td><td style="padding:6px 0;"><strong>₹{inr(gross)}</strong></td></tr>
+        <tr><td style="padding:6px 14px 6px 0;color:#666;">Total deductions</td><td style="padding:6px 0;"><strong>₹{inr(ded)}</strong></td></tr>
+        <tr><td style="padding:6px 14px 6px 0;color:#666;">Total net salary to pay</td><td style="padding:6px 0;"><strong style="color:#1e3a5f;">₹{inr(net)}</strong></td></tr>
+        <tr><td style="padding:6px 14px 6px 0;color:#666;">LOP days (all staff)</td><td style="padding:6px 0;">{lop:g}</td></tr>
+      </table>
+      <p style="font-size:13px;color:#666;">This email contains salary information — please do not forward it outside the finance team.</p>
+      <p style="margin-top:24px;">Regards,<br><strong style="color:#1e3a5f;">GooCampus HR (portal)</strong></p>
+    </div>
+  </div>
+</body></html>'''
+    import base64
+    ok = False
+    try:
+        from email_utils import send_email
+        ok = bool(send_email([FINANCE_EMAIL], f"Payroll {label}{again} — GooCampus", html,
+                             attachments=[{'filename': f"Payroll-{run['period']}.xlsx",
+                                           'content': base64.b64encode(data).decode()}]))
+    except Exception as e:
+        logging.error(f"payroll finance mail {run_id}: {e}")
+    conn = get_db()
+    try:
+        _ensure(conn)
+        conn.execute("INSERT INTO payroll_finance_mail (run_id, to_email, status, reason, sent_by_name) "
+                     "VALUES (?, ?, ?, ?, ?)", (run_id, FINANCE_EMAIL, 'sent' if ok else 'failed', reason, who))
+        conn.commit()
+    except Exception as e:
+        logging.error(f"payroll finance mail log: {e}")
+    finally:
+        conn.close()
+    if ok:
+        return True, f'Payroll Excel emailed to finance ({FINANCE_EMAIL}).'
+    return False, f'Could not email finance ({FINANCE_EMAIL}) — use "Email finance" on this page to try again.'
+
+
+def payroll_finance_mail(run_id):
+    """Resend the payroll Excel to finance (finalised / released months only)."""
+    user, deny = _require_manager()
+    if deny:
+        return deny
+    conn = get_db()
+    try:
+        run = conn.execute("SELECT status FROM payroll_runs WHERE id = ?", (run_id,)).fetchone()
+    finally:
+        conn.close()
+    if not run:
+        abort(404)
+    if run['status'] not in ('finalised', 'released'):
+        flash('Finalise the month first — finance only gets final figures.', 'error')
+        return redirect(url_for('hr_payroll_run', run_id=run_id))
+    ok, msg = send_payroll_to_finance(run_id, user, reason='resend')
+    flash(msg, 'success' if ok else 'error')
+    return redirect(url_for('hr_payroll_run', run_id=run_id))
 
 
 def payroll_slip_view(slip_id):
@@ -1714,6 +1933,7 @@ def register_hr_payroll(app):
         ('/hr/payroll/run/<int:run_id>/recalc', 'hr_payroll_recalc', payroll_recalc, ['POST']),
         ('/hr/payroll/run/<int:run_id>/status', 'hr_payroll_status', payroll_status, ['POST']),
         ('/hr/payroll/run/<int:run_id>/export', 'hr_payroll_export', payroll_export, ['GET']),
+        ('/hr/payroll/run/<int:run_id>/finance-mail', 'hr_payroll_finance_mail', payroll_finance_mail, ['POST']),
         ('/hr/payroll/run/<int:run_id>/log', 'hr_payroll_access_log', payroll_access_log, ['GET']),
         ('/hr/payroll/run/<int:run_id>/notify', 'hr_payroll_notify', payroll_notify, ['POST']),
         ('/hr/payroll/slip/<int:slip_id>', 'hr_payroll_slip_view', payroll_slip_view, ['GET']),
