@@ -58,6 +58,22 @@ def _round_cols(conn):
     return _ROUND_OK['v']
 
 
+_NOTE_OK = {'v': False}
+
+
+def _note_col(conn):
+    """True once pg_seat_matrix_source.public_note exists (added at boot / by the next import); cached once present."""
+    if _NOTE_OK['v']:
+        return True
+    try:
+        _NOTE_OK['v'] = bool(conn.execute("SELECT 1 FROM information_schema.columns WHERE table_name='pg_seat_matrix_source' "
+                                          "AND column_name='public_note'").fetchone())
+    except Exception:
+        try: conn.rollback()
+        except Exception: pass
+    return _NOTE_OK['v']
+
+
 def _rounds(conn, year):
     """Every counselling round with a seat list, per authority (founder 2026-11-11): round 1 = the full
     matrices (current cards), later rounds = the vacancy lists stored with superseded=2.
@@ -69,7 +85,8 @@ def _rounds(conn, year):
         "SELECT counselling_body, COALESCE(authority_code,'') AS authority_code, COALESCE(section,'') AS section, "
         "COALESCE(round_no,1) AS round_no, COALESCE(round_label,'') AS round_label, COALESCE(list_type,'') AS list_type, "
         "COALESCE(sort_order,0) AS sort_order, (pdf_data IS NOT NULL OR COALESCE(pdf_body,'')<>'') AS has_pdf, "
-        "uploaded_at, total_seats FROM pg_seat_matrix_source WHERE academic_year=? "
+        "uploaded_at, total_seats, " + ("COALESCE(public_note,'')" if _note_col(conn) else "''") + " AS public_note "
+        "FROM pg_seat_matrix_source WHERE academic_year=? "
         "AND COALESCE(superseded,0) IN (0,2) AND COALESCE(section,'') <> 'nmc_initial' "
         "ORDER BY (COALESCE(authority_code,'')<>'mcc'), authority_code, COALESCE(round_no,1), "
         "COALESCE(sort_order,0), counselling_body", [year]).fetchall()]
@@ -101,12 +118,17 @@ def _rounds(conn, year):
             idx[k] = {'authority_code': x['authority_code'], 'round_no': x['round_no'],
                       'round_label': x['round_label'] or ('Round 1 — full seat matrix' if x['round_no'] == 1
                                                           else f"Round {x['round_no']}"),
-                      'list_type': x['list_type'] or ('matrix' if x['round_no'] == 1 else 'vacancy'), 'bodies': []}
+                      'list_type': x['list_type'] or ('matrix' if x['round_no'] == 1 else 'vacancy'),
+                      # note: a caveat to show under this round's list ('' = none); set per body at import (2026-11-29)
+                      'note': '', 'bodies': []}
             out.append(idx[k])
         tot, dn, nr = seats(x['counselling_body'], x['section'])
         _a = agg.get(x['counselling_body']) or {}
         cc = int((_a.get('c_dnb') if x['section'] == 'dnb' else _a.get('c_md')) or 0)   # colleges in this list (2026-11-19)
+        if x.get('public_note') and not idx[k]['note']:
+            idx[k]['note'] = x['public_note']
         idx[k]['bodies'].append({
+            'note': x.get('public_note') or '',
             'counselling_body': x['counselling_body'], 'section': x['section'], 'total_seats': tot,
             'college_count': cc,
             'dnb_seats': dn, 'has_pdf': bool(x['has_pdf']), 'uploaded_at': str(x['uploaded_at'] or '')[:16],
