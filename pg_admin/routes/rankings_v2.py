@@ -242,9 +242,9 @@ def build_xlsx(conn, authority, key, category='', speciality=''):
         for n in range(max(len(a25), len(a26))):
             row = [None] * 7
             if n < len(a25):
-                row[0:3] = [n + 1, by[a25[n][0]]['college'], a25[n][1]]
+                row[0:3] = [n + 1, by[a25[n][0]].get('college_clean') or by[a25[n][0]]['college'], a25[n][1]]
             if n < len(a26):
-                row[4:7] = [n + 1, by[a26[n][0]]['college'], a26[n][1]]
+                row[4:7] = [n + 1, by[a26[n][0]].get('college_clean') or by[a26[n][0]]['college'], a26[n][1]]
                 if st_col:
                     row.append(b26s.get(course, {}).get(a26[n][0]))
             ws.append(row)
@@ -325,6 +325,9 @@ def build_pdf(conn, authority, speciality='', only='', plain=False, category='')
     def fmt(v):
         return f'{v:,}' if isinstance(v, int) else '-'
 
+    from pg_admin.data.clean_names import lookup_fn as _clean_lookup
+    _look = _clean_lookup(conn)
+
     def block(title, rows, colour, courses=False):
         if not rows:
             return
@@ -337,7 +340,9 @@ def build_pdf(conn, authority, speciality='', only='', plain=False, category='')
         widths = [8, 92 if not st else 80, 26, 24, 18, 18] + ([16] if st else [])
         body = []
         for i, r in enumerate(rows, 1):
-            nm = r['college'] + (f" ({', '.join(r.get('course_names') or [])})" if courses and r.get('course_names') else '')
+            # College Database clean name, as on the screen (2026-11-30); the authority's spelling when not linked
+            nm = (r.get('college_clean') or _look(r['college'])[1] or r['college']) + \
+                (f" ({', '.join(r.get('course_names') or [])})" if courses and r.get('course_names') else '')
             nm += ' [New in 2026]' if r.get('new_in_2026') else ''
             body.append([str(i), nm, r.get('state') or '', r.get('institute_type') or '',
                          fmt(r.get('closing_2025')), fmt(r.get('closing_2026'))] +

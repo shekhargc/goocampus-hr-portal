@@ -419,8 +419,10 @@ def build_new_colleges_pdf(conn):
         'faculty, location) before adding it to your choices.'), new_x='LMARGIN', new_y='NEXT')
     pdf.ln(3)
     rows = data['new_colleges']
+    from pg_admin.data.clean_names import lookup_fn as _clean_lookup
+    _look = _clean_lookup(conn)                      # College Database clean name, as on the screen (2026-11-30)
     if rows:
-        _table(pdf, [[str(i), r['college'], r['state'], r['institute_type'], ', '.join(r['lists']),
+        _table(pdf, [[str(i), r.get('college_clean') or _look(r['college'])[1] or r['college'], r['state'], r['institute_type'], ', '.join(r['lists']),
                       (r.get('note') or '').replace('In 2025: ', ''), str(r['seats'])]
                      for i, r in enumerate(rows, start=1)],
                ('#', 'College', 'State', 'Type', 'Seat lists', 'In 2025', 'Seats'), (8, 52, 22, 24, 34, 32, 14),
