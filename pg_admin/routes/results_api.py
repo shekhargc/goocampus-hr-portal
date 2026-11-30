@@ -749,15 +749,24 @@ def _next_list_rows(conn, auth, year, rnd_no):
     no_dnb = _NO_DNB.replace('course_name', 'm.course_name').replace("COALESCE(section", "COALESCE(m.section")
     try:
         found = conn.execute(
-            "SELECT COALESCE(NULLIF(m.cutoff_institute,''), m.college_name) AS i, "
-            "COALESCE(NULLIF(m.cutoff_course,''), m.course_name) AS c, COALESCE(NULLIF(m.cutoff_quota,''), m.quota) AS q, "
+            "SELECT COALESCE(NULLIF(m.cutoff_institute,''), m.college_name) AS i, COALESCE(m.cutoff_course,'') AS sc, "
+            "m.course_name AS rc, regexp_replace(COALESCE(m.course_code,''), '[[:space:]]', '', 'g') AS cc, "
+            "COALESCE(NULLIF(m.cutoff_quota,''), m.quota) AS q, "
             "COALESCE(NULLIF(m.cutoff_category,''), m.category) AS k, m.state, m.institute_type, "
             "SUM(m.seats) AS s, SUM(COALESCE(m.new_in_round,0)) AS n, MAX(s.round_label) AS lbl FROM pg_seat_matrix m "
             "JOIN pg_seat_matrix_source s ON s.counselling_body=m.counselling_body AND s.academic_year=m.academic_year "
             "WHERE COALESCE(s.superseded,0)=2 AND COALESCE(s.round_no,1)=? AND COALESCE(s.list_type,'')='vacancy' "
             "AND COALESCE(NULLIF(m.authority_code,''), s.authority_code)=? AND m.academic_year=? "
             "AND COALESCE(m.college_name,'')<>'' " + (f"AND {no_dnb} " if HIDE_DNB else "") +
-            "GROUP BY 1,2,3,4,5,6", [rnd_no + 1, auth, year]).fetchall()
+            "GROUP BY 1,2,3,4,5,6,7,8", [rnd_no + 1, auth, year]).fetchall()
+        # standard course name per printed course code, from the authority's lines that ARE linked to a cut-off
+        # (a seat new this year has none: 'ASTH' → 'MD - Anaesthesiology', not MCC's 'M.D. Anaesthesiology (ASTH)')
+        cmap = {}
+        for r in conn.execute(
+                "SELECT regexp_replace(course_code, '[[:space:]]', '', 'g') AS cc, cutoff_course AS sc, COUNT(*) AS n "
+                "FROM pg_seat_matrix WHERE authority_code=? AND academic_year=? AND COALESCE(cutoff_course,'')<>'' "
+                "AND COALESCE(course_code,'')<>'' GROUP BY 1,2 ORDER BY 3 DESC", [auth, year]).fetchall():
+            cmap.setdefault(r['cc'], r['sc'])
     except Exception as e:
         conn.rollback()
         logging.warning("_next_list_rows: %s", e)
@@ -765,16 +774,19 @@ def _next_list_rows(conn, auth, year, rnd_no):
     total, new = sum(int(m['s'] or 0) for m in found), sum(int(m['n'] or 0) for m in found)
     if not total or new >= total:              # nothing, or a list of added seats only
         return None
-    seats, rows, label = defaultdict(int), [], ''
+    agg, label = {}, ''
     for m in found:
-        k = (m['i'], m['c'], _qn(m['q']), m['k'])
-        seats[k] += int(m['s'] or 0)
+        course = m['sc'] or cmap.get(m['cc']) or m['rc'] or ''
+        k = (m['i'], course, _qn(m['q']), m['k'] or '')
         label = label or (m['lbl'] or '')
-        rows.append({'institute': m['i'], 'course': m['c'], 'quota': _qn(m['q']), 'category': m['k'] or '',
-                     'state': m['state'] or '', 'college_type': _college_type(m['institute_type']),
-                     'seats': int(m['s'] or 0), 'allotted': None, 'left': int(m['s'] or 0),
-                     'added_seats': int(m['n'] or 0), 'from_round': rnd_no + 1})
-    return rows, seats, label
+        a = agg.setdefault(k, {'institute': m['i'], 'course': course, 'quota': _qn(m['q']), 'category': m['k'] or '',
+                               'state': m['state'] or '', 'college_type': _college_type(m['institute_type']),
+                               'seats': 0, 'allotted': None, 'left': 0, 'added_seats': 0, 'from_round': rnd_no + 1})
+        a['seats'] += int(m['s'] or 0)
+        a['left'] += int(m['s'] or 0)
+        a['added_seats'] += int(m['n'] or 0)
+    seats = defaultdict(int, {k: a['seats'] for k, a in agg.items()})
+    return list(agg.values()), seats, label
 
 
 def _leftover_rows(conn, auth, year, rd):
