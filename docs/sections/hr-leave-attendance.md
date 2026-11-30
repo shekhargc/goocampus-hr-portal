@@ -96,6 +96,15 @@ with a blank bank/PF pick the number up. Existing different numbers are shown, n
 **Payslip-ready email**: on a RELEASED month, ✉ Email employees (side drawer, select all or tick one) →
 `/hr/payroll/run/<id>/notify` emails each person's Work Email (`employees.email`) a link to My Payslips — no figures
 in the email. Every send logged in `payslip_email_log` (sent/failed); the run table shows "emailed <time>".
+**Exit date (from Nov-2026, `EXIT_RULE_FROM` in app.py):** an ex-employee's `last_working_day` drives the month they
+leave in — Monthly Report (screen + Excel) keeps them that month with a "Days After Exit" column added to Salary
+Deduction (`leave_month_figures_exit`); leave dated after the exit date is ignored (HR used to apply leave to month
+end, which double-deducted in payroll); the attendance calendar marks those days "Left"; payroll LOP excludes that
+leave (the slip already stops at the last working day). Earlier months unchanged.
+**Finance email:** the payroll Excel opens on a "Payroll Summary" sheet (days, leave taken / adjusted from balance,
+LOP, not-employed days, days paid, leave balance, gross → deductions → net). On **Finalise** it is emailed to the
+finance mailbox (`FINANCE_EMAIL` in routes/hr_payroll.py, overridable by env `PAYROLL_FINANCE_EMAIL`) with totals;
+"Email finance again" on the run page resends. Logged in `payroll_finance_mail`.
 **Import past salary statements** `/hr/payroll/import` (`routes/hr_payroll_import.py`): upload the monthly
 statement .xls/.xlsx (several at once) → preview → load as DRAFT. Month comes from the file name (flagged if the sheet
 inside says otherwise — e.g. the Aug-2026 file's sheet is labelled July). Per month: exactly the statement's people

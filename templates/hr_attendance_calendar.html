@@ -11,6 +11,7 @@
   'holiday': ('#f3f4f6', '#6b7280', 'Holiday'),
   'weekend': ('#f8fafc', '#9ca3af', 'Weekend'),
   'none':    ('#ffffff', '#cbd5e1', 'No record'),
+  'exited':  ('#e2e8f0', '#475569', 'Left (after last working day)'),
 } %}
 <div style="padding:22px 24px;">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px;">
@@ -36,7 +37,7 @@
   {% if emp %}
   <!-- Summary chips -->
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
-    {% for code in ['present','wfh','travel','leave','applied','absent'] %}
+    {% for code in ['present','wfh','travel','leave','applied','absent','exited'] %}
       {% if summary.get(code) %}
       {% set c = COLORS[code] %}
       <span style="background:{{ c[0] }};color:{{ c[1] }};font-weight:700;font-size:0.82rem;padding:5px 12px;border-radius:20px;">{{ c[2] }}: {{ summary[code] }}</span>
@@ -77,7 +78,7 @@
 
   <!-- Legend -->
   <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:14px;font-size:0.8rem;color:var(--gray-600);">
-    {% for code in ['present','wfh','travel','leave','applied','absent','holiday','weekend','none'] %}
+    {% for code in ['present','wfh','travel','leave','applied','absent','holiday','weekend','none'] + (['exited'] if summary.get('exited') else []) %}
       {% set c = COLORS[code] %}
       <span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:14px;height:14px;border-radius:4px;background:{{ c[0] }};border:1px solid {{ c[1] }};display:inline-block;"></span>{{ c[2] }}</span>
     {% endfor %}

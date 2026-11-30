@@ -29,6 +29,7 @@
           {% elif st == 'finalised' %}Figures are locked. Release to let employees open their slips.
           {% else %}Released {% if run.released_by_name %}by {{ run.released_by_name }}{% endif %} — employees can open these slips with a WhatsApp OTP. Use ✉ Email employees to tell them (everyone, or one person to test first).{% endif %}
           Template: {{ fy_label(run.period) }} rules{% if rules %} (from {{ period_label(rules.effective_from) }}){% endif %}.
+          {% if st != 'draft' %}{% if fin %}<span style="color:#15803d;font-weight:600;">✉ Payroll Excel emailed to finance ({{ fin.to_email }}) on {{ fin.ist }}.</span>{% else %}<span style="color:#b45309;font-weight:600;">Payroll Excel not yet emailed to finance.</span>{% endif %}{% endif %}
         </p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -36,7 +37,7 @@
         <a class="pr-btn" style="background:#fff;border:1px solid var(--gray-200);color:var(--navy);" href="{{ url_for('hr_payroll_access_log', run_id=run.id) }}">Access log</a>
         {% if st == 'draft' %}
           <form method="post" action="{{ url_for('hr_payroll_recalc', run_id=run.id) }}" style="margin:0;"><button class="pr-btn" style="background:#fff;border:1px solid var(--gray-200);color:var(--navy);">↻ Recalculate</button></form>
-          <form method="post" action="{{ url_for('hr_payroll_status', run_id=run.id) }}" style="margin:0;" onsubmit="return confirm('Finalise {{ period_label(run.period) }}? Figures will be locked.');"><input type="hidden" name="action" value="finalise"><button class="pr-btn" style="background:#1d4ed8;color:#fff;">Finalise</button></form>
+          <form method="post" action="{{ url_for('hr_payroll_status', run_id=run.id) }}" style="margin:0;" onsubmit="return confirm('Finalise {{ period_label(run.period) }}? Figures will be locked and the payroll Excel will be emailed to finance ({{ finance_email }}).');"><input type="hidden" name="action" value="finalise"><button class="pr-btn" style="background:#1d4ed8;color:#fff;">Finalise</button></form>
         {% elif st == 'finalised' %}
           <form method="post" action="{{ url_for('hr_payroll_status', run_id=run.id) }}" style="margin:0;" onsubmit="return confirm('Release {{ period_label(run.period) }} payslips? Every employee in this list will be able to open their own slip.');"><input type="hidden" name="action" value="release"><button class="pr-btn" style="background:#15803d;color:#fff;">Release to employees</button></form>
         {% endif %}
@@ -44,6 +45,8 @@
           <button type="button" class="pr-btn" style="background:#F58220;color:#fff;" onclick="nfOpen()">✉ Email employees</button>
         {% endif %}
         {% if st in ('finalised','released') %}
+          <form method="post" action="{{ url_for('hr_payroll_finance_mail', run_id=run.id) }}" style="margin:0;" onsubmit="return confirm('Email the {{ period_label(run.period) }} payroll Excel to finance ({{ finance_email }}){% if fin %} again{% endif %}?');">
+            <button class="pr-btn" style="background:#fff;border:1px solid var(--gray-200);color:var(--navy);" title="{% if fin %}Sent {{ fin.ist }}{% else %}Not sent yet{% endif %}">✉ Email finance{% if fin %} again{% endif %}</button></form>
           <form method="post" action="{{ url_for('hr_payroll_status', run_id=run.id) }}" style="margin:0;" onsubmit="return confirm('Re-open as draft? {% if st == 'released' %}Employees will NOT see these slips until you release again.{% endif %}');"><input type="hidden" name="action" value="reopen"><button class="pr-btn" style="background:#fff;border:1px solid #fecaca;color:#b91c1c;">Re-open</button></form>
         {% endif %}
       </div>
