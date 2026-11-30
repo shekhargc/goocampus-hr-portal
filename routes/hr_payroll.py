@@ -983,6 +983,8 @@ def _summary_sheet(ws, run, slips, user=None):
         st = 'Joined this month' if notemp and not lop and str(s.get('joining_date') or '')[:7] == run['period'] else ''
         if notemp and not st:
             st = 'Left / part month'
+        if elig and not paid and lop:
+            st = 'Whole month unpaid leave'
         row = dict(dim=dim, elig=elig, notemp=notemp, taken=taken, adj=adj, lop=lop, ded=ded, paid=paid,
                    full=rh(s['full_gross']), gross=rh(s['gross']), pf=rh(s['pf']), pt=rh(s['pt']), esi=rh(s['esi']),
                    tds=rh(s['tds']), adv=rh(s['salary_advance']), oth=oth, tdd=rh(s['total_deductions']),

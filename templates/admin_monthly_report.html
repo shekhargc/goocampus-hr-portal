@@ -54,7 +54,9 @@
             <tr>
                 <td><strong>{{ row.name }}</strong>
                     {% if row.exit_date %}<div style="font-size:0.75rem;color:#991b1b;font-weight:600;">Left · last working day {{ row.exit_date }}</div>{% endif %}
-                    {% if row.ignored_after_exit %}<div style="font-size:0.72rem;color:var(--gray-500);">{{ row.ignored_after_exit }} leave day(s) after the exit date not counted</div>{% endif %}</td>
+                    {% if row.ignored_after_exit %}<div style="font-size:0.72rem;color:var(--gray-500);">{{ row.ignored_after_exit }} leave day(s) after the exit date not counted</div>{% endif %}
+                    {% if row.exit_date %}<div style="font-size:0.72rem;color:var(--gray-500);">Notice-period month — leave not adjusted from balance</div>{% endif %}
+                    {% if row.full_month_leave %}<div style="font-size:0.75rem;color:#991b1b;font-weight:600;">Whole month on leave — fully unpaid, balance not used</div>{% endif %}</td>
                 <td>{{ row.emp_code }}</td>
                 <td>{{ row.department }}</td>
                 <td>{{ row.monthly_allocation }}</td>

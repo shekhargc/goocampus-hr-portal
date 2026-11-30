@@ -378,13 +378,15 @@ def leave_type_balances(employee_id, year):
             AND strftime('%Y', leave_date) = ? AND strftime('%m', leave_date) = ?
             ORDER BY leave_date, id
         ''', (employee_id, str(ry), str(rm).zfill(2))).fetchall()
+        # Exit month / whole month on leave (from Nov-2026): nothing comes out of the balance.
+        no_adjust = _no_adjust_reason(conn, employee_id, ry, rm) if rows else None
         for r in rows:
             lt = (r['leave_type'] or '').lower()
             if lt not in taken:
                 lt = 'casual'  # fallback bucket for any stray type
             d = float(r['days'] or 0)
             taken[lt] += d
-            paid_portion = min(d, available) if available > 0 else 0.0
+            paid_portion = 0.0 if no_adjust else (min(d, available) if available > 0 else 0.0)
             paid[lt] += paid_portion
             available -= paid_portion
             total_deduction += (d - paid_portion)
@@ -655,8 +657,15 @@ def leave_month_figures(employee_id, year, month):
         alloc_m = _emp_month_alloc(meta, cy, cm)
         carried_in = carried
         available = carried_in + alloc_m
-        deduction = max(0.0, taken_m - available)
-        carried = max(0.0, available - taken_m)  # deficit floored — never carries
+        # From Nov-2026: in the month someone leaves (notice period), or a month they spent entirely on
+        # leave, no leave is adjusted from the balance — every leave day is unpaid and the balance stays.
+        no_adjust = _no_adjust_reason(conn, employee_id, cy, cm) if taken_m else None
+        if no_adjust:
+            deduction = taken_m
+            carried = available
+        else:
+            deduction = max(0.0, taken_m - available)
+            carried = max(0.0, available - taken_m)  # deficit floored — never carries
         if cy == year and cm == month:
             result = {
                 'balance_start': carried_in,
@@ -665,6 +674,7 @@ def leave_month_figures(employee_id, year, month):
                 'days_taken': taken_m,
                 'deduction': deduction,
                 'balance_end': carried,
+                'no_adjust': no_adjust,
             }
             break
         cm += 1
@@ -678,7 +688,7 @@ def leave_month_figures(employee_id, year, month):
         alloc_m = _emp_month_alloc(meta, year, month)
         result = {'balance_start': 0.0, 'monthly_alloc': alloc_m,
                   'balance_available': alloc_m, 'days_taken': 0.0,
-                  'deduction': 0.0, 'balance_end': alloc_m}
+                  'deduction': 0.0, 'balance_end': alloc_m, 'no_adjust': None}
     return result
 
 
@@ -725,14 +735,79 @@ def leaver_month_employees(conn, year, month):
         return []
 
 
+def _no_adjust_reason(conn, employee_id, year, month):
+    """From Nov-2026 (founder 2026-11-30), leave in these months is NOT adjusted from the leave balance —
+    every leave day is unpaid and the balance is left untouched:
+      'exit'       — the month the employee leaves (notice period);
+      'full_leave' — approved leave on every working day (Mon–Fri, not a holiday) they were employed that
+                     month, e.g. a long leave HR applied for the whole month → the month is fully unpaid.
+    Returns the reason or None."""
+    if not exit_rule_applies(year, month):
+        return None
+    from datetime import date as _date
+    try:
+        e = conn.execute("SELECT is_active, last_working_day, joining_date FROM employees WHERE id = ?",
+                         (employee_id,)).fetchone()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+    if not e:
+        return None
+    lwd = _exit_date_of(e)
+    if lwd and (lwd.year, lwd.month) == (year, month):
+        return 'exit'
+    ndays = calendar.monthrange(year, month)[1]
+    start, end = _date(year, month, 1), _date(year, month, ndays)
+    try:
+        j = datetime.strptime(str(e['joining_date'] or '')[:10], '%Y-%m-%d').date()
+        if j > start:
+            start = j
+    except Exception:
+        pass
+    if lwd and lwd < end:
+        end = lwd
+    if start > end:
+        return None
+    try:
+        hol = {str(r['holiday_date'])[:10] for r in conn.execute(
+            "SELECT holiday_date FROM holidays WHERE SUBSTR(holiday_date, 1, 10) BETWEEN ? AND ?",
+            (start.isoformat(), end.isoformat())).fetchall()}
+        have = {str(r['d']) for r in conn.execute(
+            "SELECT SUBSTR(leave_date, 1, 10) AS d, SUM(days) AS n FROM leave_records WHERE employee_id = ? "
+            "AND status = 'approved' AND SUBSTR(leave_date, 1, 10) BETWEEN ? AND ? GROUP BY SUBSTR(leave_date, 1, 10)",
+            (employee_id, start.isoformat(), end.isoformat())).fetchall() if float(r['n'] or 0) >= 0.99}
+    except Exception as ex:
+        logging.error(f"_no_adjust_reason: {ex}")
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+    need, d = set(), start
+    while d <= end:
+        if d.weekday() < 5 and d.isoformat() not in hol:
+            need.add(d.isoformat())
+        d += timedelta(days=1)
+    return 'full_leave' if need and need <= have else None
+
+
 def leave_month_figures_exit(emp, year, month):
     """leave_month_figures + the exit rule. Extra keys:
        exit_date, exit_days (calendar days after the exit date this month), ignored_after_exit (leave
        days dated after the exit date, not counted), leave_deduction (LOP from leave only),
-       deduction (= leave_deduction + exit_days — the month's total salary-deduction days)."""
+       deduction (= leave_deduction + exit_days — the month's total salary-deduction days),
+       full_month_leave (whole month on leave → the whole month is deducted, nothing paid)."""
     fig = dict(leave_month_figures(emp['id'], year, month))
-    fig.update(exit_date=None, exit_days=0, ignored_after_exit=0.0, leave_deduction=fig['deduction'])
+    fig.update(exit_date=None, exit_days=0, ignored_after_exit=0.0, leave_deduction=fig['deduction'],
+               full_month_leave=False)
     if not exit_rule_applies(year, month):
+        return fig
+    if fig.get('no_adjust') == 'full_leave':
+        ndays = calendar.monthrange(year, month)[1]
+        fig.update(full_month_leave=True, leave_deduction=float(ndays), deduction=float(ndays))
         return fig
     lwd = _exit_date_of(emp)
     if not lwd or (lwd.year, lwd.month) != (year, month):
@@ -750,11 +825,12 @@ def leave_month_figures_exit(emp, year, month):
     finally:
         conn.close()
     taken = max(0.0, float(fig['days_taken']) - after)
-    leave_ded = max(0.0, taken - float(fig['balance_available']))
+    # Notice-period month: no leave is adjusted from the balance — every leave day is unpaid.
+    leave_ded = taken
     exit_days = ndays - lwd.day
     fig.update(exit_date=lwd, exit_days=exit_days, ignored_after_exit=after, days_taken=taken,
                leave_deduction=leave_ded, deduction=leave_ded + exit_days,
-               balance_end=max(0.0, float(fig['balance_available']) - taken))
+               balance_end=float(fig['balance_available']))
     return fig
 
 
@@ -15727,6 +15803,8 @@ def admin_monthly_report():
             'exit_date': fig['exit_date'].strftime('%d %b %Y') if fig['exit_date'] else '',
             'exit_days': fig['exit_days'],
             'ignored_after_exit': round(fig['ignored_after_exit'], 2),
+            'full_month_leave': fig.get('full_month_leave'),
+            'no_adjust': fig.get('no_adjust'),
             'deduction': round(fig['deduction'], 2)
         })
 
