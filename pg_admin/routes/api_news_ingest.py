@@ -770,6 +770,55 @@ def api_seatmatrix_dump():
                 f = r.get_json() or {}
             return jsonify({'ok': True, 'total_matched': f.get('total_matched'), 'seats_matched': f.get('seats_matched'),
                             'rows': (f.get('rows') or [])[:int(request.args.get('n') or 5)]})
+        if request.args.get('nameaudit'):       # every printed college name → which College Database entry it shows as, read-only (2026-11-30)
+            from pg_admin.data import clean_names as _CN
+            look = _CN.lookup_fn(conn)
+            kinds = {r['id']: r['kind'] for r in conn.execute(
+                "SELECT id, COALESCE(kind,'medical') AS kind FROM pg_college_master").fetchall()}
+            mem = {r['raw_key']: r['std_name'] for r in conn.execute(
+                "SELECT raw_key, std_name FROM pg_name_memory WHERE kind='college' AND status='ok' "
+                "AND COALESCE(std_name,'')<>''").fetchall()}
+            agg = {}
+
+            def put(src, auth, prog, raw, alt, n, seats=0):
+                cid, clean = look(raw)
+                if cid is None and alt:
+                    cid, clean = look(alt)
+                if cid is None and mem.get(_CN.norm(raw)):
+                    cid, clean = look(mem[_CN.norm(raw)])
+                k = (src, auth, prog, raw)
+                a = agg.setdefault(k, {'where': src, 'authority': auth, 'program': prog, 'printed': raw,
+                                       'std': alt or '', 'college_id': cid, 'college_clean': clean if cid else '',
+                                       'kind': kinds.get(cid) if cid else '', 'rows': 0, 'seats': 0})
+                a['rows'] += int(n or 0)
+                a['seats'] += int(seats or 0)
+            try:
+                for r in conn.execute(
+                        "SELECT m.counselling_body AS b, COALESCE(m.section,'') AS sec, m.college_name AS raw, "
+                        "MAX(COALESCE(m.cutoff_institute,'')) AS alt, MAX(m.course_name) AS c1, COUNT(*) AS n, "
+                        "SUM(COALESCE(m.seats,0)) AS s, BOOL_OR(COALESCE(m.course_name,'') LIKE 'DNB%%') AS dnbc "
+                        "FROM pg_seat_matrix m JOIN pg_seat_matrix_source s ON s.counselling_body=m.counselling_body "
+                        "AND s.academic_year=m.academic_year WHERE COALESCE(s.superseded,0)<>1 "
+                        "AND COALESCE(m.college_name,'')<>'' GROUP BY 1,2,3").fetchall():
+                    put('Seat matrix', r['b'], 'DNB' if (r['sec'] == 'dnb' or r['dnbc']) else 'MD/MS/Diploma',
+                        r['raw'], r['alt'], r['n'], r['s'])
+                for r in conn.execute(
+                        "SELECT r.authority_code AS a, COALESCE(r.section,'') AS sec, "
+                        "COALESCE(NULLIF(r.institute_raw,''), r.institute) AS raw, MAX(COALESCE(r.institute,'')) AS alt, "
+                        "COUNT(*) AS n FROM pg_results r LEFT JOIN pg_results_source s ON s.authority_code=r.authority_code "
+                        "AND s.academic_year=r.academic_year AND s.round=r.round WHERE COALESCE(s.is_hidden,0)=0 "
+                        "AND COALESCE(NULLIF(r.institute_raw,''), r.institute,'')<>'' GROUP BY 1,2,3").fetchall():
+                    put('Allotment results', r['a'], 'DNB' if r['sec'] == 'dnb' else 'MD/MS/Diploma',
+                        r['raw'], r['alt'], r['n'])
+                for r in conn.execute(
+                        "SELECT COALESCE(authority,'') AS a, institute AS raw, COUNT(*) AS n, "
+                        "BOOL_OR(COALESCE(course,'') LIKE 'DNB%%') AS dnbc FROM pg_cutoffs "
+                        "WHERE COALESCE(institute,'')<>'' GROUP BY 1,2").fetchall():
+                    put('2025 cut-offs', r['a'], 'DNB' if r['dnbc'] else 'MD/MS/Diploma', r['raw'], '', r['n'])
+            except Exception as e:
+                conn.rollback()
+                return jsonify({'ok': False, 'error': str(e)[:300], 'partial': len(agg)})
+            return jsonify({'ok': True, 'n': len(agg), 'items': list(agg.values())})
         if request.args.get('namemapdiff'):     # clean-name lookup: old vs new (medical beats DNB + twins), read-only (2026-11-30)
             from pg_admin.data import clean_names as _CN
             old, new = _CN._build(conn, legacy=True), _CN._build(conn)
