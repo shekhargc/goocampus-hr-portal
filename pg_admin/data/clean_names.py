@@ -40,22 +40,64 @@ def _version(conn):
     return (r['m'], r['ml'], r['a'], r['ai'], r['am'], r['nm'], r['nml'], r['ru'])
 
 
-def _build(conn):
-    """normalised name → (master id, clean name). Medical colleges win over DNB hospitals; a college's own canonical
-    name wins over another college's alias; among aliases the lowest master id wins (stable)."""
+def _twin_keys(name):
+    """Shorter forms of a DNB hospital's name that a medical college of the same institution is filed under:
+    trailing address / state parts dropped one at a time (never below "name, place"), then "name, <one place part>".
+    'Malabar Cancer Centre, Thalassery, Kerala' → 'malabar cancer centre thalassery';
+    'Dr. B.R. Ambedkar State Institute of Medical Sciences, Phase-6, Sector 56, SAS Nagar,Mohali, Punjab'
+        → … → 'dr b r ambedkar state institute of medical sciences mohali'."""
+    parts = [p.strip() for p in (name or '').split(',') if p.strip()]
+    keys = [norm(', '.join(parts[:k])) for k in range(len(parts) - 1, 1, -1)]
+    keys += [norm(parts[0] + ', ' + p) for p in reversed(parts[1:])]
+    return [k for k in keys if k]
+
+
+def _build(conn, legacy=False):
+    """normalised name → (master id, clean name). Medical colleges win over DNB hospitals (a medical college's own name
+    or alias beats a DNB hospital's own name — founder 2026-11-30: MD/MS lists were showing the DNB hospital entry of
+    the same institution); a college's own canonical name wins over another college's alias of the same kind; among
+    aliases the lowest master id wins (stable). A DNB hospital whose name is a medical college's name plus address /
+    state parts ('X, City, State' vs 'X, City') is the same institution: its names resolve to that medical college.
+    legacy=True rebuilds the map as it was before 2026-11-30 (for the preview / audit only)."""
     out = {}
-    masters = {}
-    for r in conn.execute("SELECT id, college_name, COALESCE(kind,'medical') AS kind FROM pg_college_master "
-                          "WHERE COALESCE(kind,'medical') <> 'merged' ORDER BY (COALESCE(kind,'medical') <> 'medical'), id"
-                          ).fetchall():
+    masters, kinds = {}, {}
+    mrows = conn.execute("SELECT id, college_name, COALESCE(kind,'medical') AS kind FROM pg_college_master "
+                         "WHERE COALESCE(kind,'medical') <> 'merged' ORDER BY (COALESCE(kind,'medical') <> 'medical'), id"
+                         ).fetchall()
+    arows = conn.execute("SELECT a.alias_key, a.master_id FROM pg_college_alias a JOIN pg_college_master m "
+                         "ON m.id = a.master_id WHERE COALESCE(a.is_active,1)=1 AND COALESCE(m.kind,'medical') <> 'merged' "
+                         "AND COALESCE(a.alias_key,'') <> '' "
+                         "ORDER BY (COALESCE(m.kind,'medical') <> 'medical'), a.master_id").fetchall()
+    for r in mrows:
         masters[r['id']] = r['college_name']
-        out.setdefault(norm(r['college_name']), (r['id'], r['college_name']))
-    for r in conn.execute("SELECT a.alias_key, a.master_id FROM pg_college_alias a JOIN pg_college_master m "
-                          "ON m.id = a.master_id WHERE COALESCE(a.is_active,1)=1 AND COALESCE(m.kind,'medical') <> 'merged' "
-                          "AND COALESCE(a.alias_key,'') <> '' "
-                          "ORDER BY (COALESCE(m.kind,'medical') <> 'medical'), a.master_id").fetchall():
-        if r['master_id'] in masters:
-            out.setdefault(r['alias_key'], (r['master_id'], masters[r['master_id']]))
+        kinds[r['id']] = r['kind']
+    if legacy:
+        for r in mrows:
+            out.setdefault(norm(r['college_name']), (r['id'], r['college_name']))
+        for r in arows:
+            if r['master_id'] in masters:
+                out.setdefault(r['alias_key'], (r['master_id'], masters[r['master_id']]))
+    else:
+        med = lambda mid: kinds.get(mid) == 'medical'
+        for r in mrows:                                   # medical own names
+            if med(r['id']):
+                out.setdefault(norm(r['college_name']), (r['id'], r['college_name']))
+        for r in arows:                                   # medical aliases
+            if r['master_id'] in masters and med(r['master_id']):
+                out.setdefault(r['alias_key'], (r['master_id'], masters[r['master_id']]))
+        twin = {}                                         # DNB hospital id → medical college (same institution)
+        for r in mrows:
+            if not med(r['id']):
+                for k in _twin_keys(r['college_name']):
+                    if k in out:
+                        twin[r['id']] = out[k]
+                        break
+        for r in mrows:                                   # DNB own names (→ the medical twin when there is one)
+            if not med(r['id']):
+                out.setdefault(norm(r['college_name']), twin.get(r['id']) or (r['id'], r['college_name']))
+        for r in arows:                                   # DNB aliases
+            if r['master_id'] in masters and not med(r['master_id']):
+                out.setdefault(r['alias_key'], twin.get(r['master_id']) or (r['master_id'], masters[r['master_id']]))
     # Decisions already made (never a guess): a printed spelling the Name Matching memory resolved (team-confirmed or
     # importer-taught), and every printed spelling a loaded result was matched to — e.g. MCC's address-style names in
     # the seat matrix are the same text MCC prints in its results. Only added when the standard name itself is a
