@@ -732,6 +732,61 @@ def _facet_rows(rows, sel, field=None):
 
 
 LEFTOVER_OK = ('mcc',)     # authorities whose per-seat 'seats left' list is reliable (Round 1 only)
+# Next-round lists that hold ONLY seats added for that round, not the seats still open (founder 2026-11-30):
+# Gujarat Round 2 = newly added seats, AP Phase-II = enhanced / newly sanctioned seats → never shown as "seats left".
+NEXT_LIST_NOT_LEFTOVER = ('acpmec', 'ntruhs')
+
+
+def _next_list_rows(conn, auth, year, rnd_no):
+    """Seats left after Round N = the authority's OFFICIAL Round N+1 vacant seat list (founder 2026-11-30: "after
+    Round 2 it is nothing but the Round 3 vacancy list") — the later-round list stored in the Seat Matrix
+    (superseded=2, round_no=N+1, list_type 'vacancy'). Seats newly added for Round N+1 stay in, tagged added_seats.
+    → (rows, seats, round_label) or None when there is no such list (or it is an added-seats-only list)."""
+    if auth in NEXT_LIST_NOT_LEFTOVER:
+        return None
+    from pg_admin.routes.api_seat_matrix import _NO_DNB
+    from pg_admin.routes.api import HIDE_DNB
+    no_dnb = _NO_DNB.replace('course_name', 'm.course_name').replace("COALESCE(section", "COALESCE(m.section")
+    try:
+        found = conn.execute(
+            "SELECT COALESCE(NULLIF(m.cutoff_institute,''), m.college_name) AS i, COALESCE(m.cutoff_course,'') AS sc, "
+            "m.course_name AS rc, regexp_replace(COALESCE(m.course_code,''), '[[:space:]]', '', 'g') AS cc, "
+            "COALESCE(NULLIF(m.cutoff_quota,''), m.quota) AS q, "
+            "COALESCE(NULLIF(m.cutoff_category,''), m.category) AS k, m.state, m.institute_type, "
+            "SUM(m.seats) AS s, SUM(COALESCE(m.new_in_round,0)) AS n, MAX(s.round_label) AS lbl FROM pg_seat_matrix m "
+            "JOIN pg_seat_matrix_source s ON s.counselling_body=m.counselling_body AND s.academic_year=m.academic_year "
+            "WHERE COALESCE(s.superseded,0)=2 AND COALESCE(s.round_no,1)=? AND COALESCE(s.list_type,'')='vacancy' "
+            "AND COALESCE(NULLIF(m.authority_code,''), s.authority_code)=? AND m.academic_year=? "
+            "AND COALESCE(m.college_name,'')<>'' " + (f"AND {no_dnb} " if HIDE_DNB else "") +
+            "GROUP BY 1,2,3,4,5,6,7,8", [rnd_no + 1, auth, year]).fetchall()
+        # standard course name per printed course code, from the authority's lines that ARE linked to a cut-off
+        # (a seat new this year has none: 'ASTH' → 'MD - Anaesthesiology', not MCC's 'M.D. Anaesthesiology (ASTH)')
+        cmap = {}
+        for r in conn.execute(
+                "SELECT regexp_replace(course_code, '[[:space:]]', '', 'g') AS cc, cutoff_course AS sc, COUNT(*) AS n "
+                "FROM pg_seat_matrix WHERE authority_code=? AND academic_year=? AND COALESCE(cutoff_course,'')<>'' "
+                "AND COALESCE(course_code,'')<>'' GROUP BY 1,2 ORDER BY 3 DESC", [auth, year]).fetchall():
+            cmap.setdefault(r['cc'], r['sc'])
+    except Exception as e:
+        conn.rollback()
+        logging.warning("_next_list_rows: %s", e)
+        return None
+    total, new = sum(int(m['s'] or 0) for m in found), sum(int(m['n'] or 0) for m in found)
+    if not total or new >= total:              # nothing, or a list of added seats only
+        return None
+    agg, label = {}, ''
+    for m in found:
+        course = m['sc'] or cmap.get(m['cc']) or m['rc'] or ''
+        k = (m['i'], course, _qn(m['q']), m['k'] or '')
+        label = label or (m['lbl'] or '')
+        a = agg.setdefault(k, {'institute': m['i'], 'course': course, 'quota': _qn(m['q']), 'category': m['k'] or '',
+                               'state': m['state'] or '', 'college_type': _college_type(m['institute_type']),
+                               'seats': 0, 'allotted': None, 'left': 0, 'added_seats': 0, 'from_round': rnd_no + 1})
+        a['seats'] += int(m['s'] or 0)
+        a['left'] += int(m['s'] or 0)
+        a['added_seats'] += int(m['n'] or 0)
+    seats = defaultdict(int, {k: a['seats'] for k, a in agg.items()})
+    return list(agg.values()), seats, label
 
 
 def _leftover_rows(conn, auth, year, rd):
@@ -754,6 +809,9 @@ def _leftover_rows(conn, auth, year, rd):
     # Round 1 too, except where the seat-line match is near complete (2026-11-26 audit: MCC 99%; states 33–78% because
     # results print the candidate's category / another quota spelling than the matrix, e.g. Goa showed 29 "left" with
     # all 72 seats filled). Totals per round come from the seat-matrix round summary (counts, no matching).
+    nxt = _next_list_rows(conn, auth, year, rnd_no)
+    if nxt:                                   # the authority's official next-round vacant list (2026-11-30)
+        return nxt[0], nxt[1], defaultdict(int)
     if later or auth not in LEFTOVER_OK:
         return [], seats, defaultdict(int)
     meta = {}
@@ -1444,6 +1502,18 @@ def api_results_leftover():
         page = max(1, _int(a.get('page')) or 1)
         size = min(500, max(1, _int(a.get('page_size')) or 100))
         later = int(rd.get('round_order') or 1) >= 2
+        nxt_round = next((r.get('from_round') for r in allrows if r.get('from_round')), None)
+        if nxt_round:      # official next-round vacant list (founder 2026-11-30)
+            return jsonify({'ok': True, 'authority': auth, 'round': rd, 'seats_in_matrix': sum(seats.values()),
+                            'seat_basis': 'next_round_list', 'next_round': nxt_round, 'seat_list': True,
+                            'seats_allotted': None, 'seats_left': sum(r['left'] for r in rows),
+                            'seats_added': sum(r.get('added_seats') or 0 for r in rows),
+                            'rows': rows[(page - 1) * size: page * size],
+                            'total_matched': len(rows), 'page': page, 'total_pages': (len(rows) + size - 1) // size,
+                            'hidden': False,
+                            'note': (f"Seats left after {rd['round']} = the authority's official Round {nxt_round} vacant "
+                                     f"seat list (same as Seat Matrix → Round {nxt_round}). Seats newly added for Round "
+                                     f"{nxt_round} are marked 'new'.")})
         return jsonify({'ok': True, 'authority': auth, 'round': rd, 'seats_in_matrix': sum(seats.values()),
                         # Round 2+: the seats come from that round's own seat list (vacancy list incl. added seats)
                         'seat_basis': 'round_seat_list' if later else 'seat_matrix', 'seat_list': bool(seats),
