@@ -408,7 +408,14 @@ def _filters(a, conds, params):
         from pg_admin.routes.api import smart_name_clause
         f1, p1 = smart_name_clause("r.institute", q)
         f2, p2 = smart_name_clause("r.institute_raw", q)
-        conds.append(f"(({f1}) OR ({f2}))"); params.extend(p1 + p2)
+        from db import get_db as _gdb
+        _sc = _gdb()
+        try:     # + rows printed differently from the clean name the website shows (2026-11-30)
+            from pg_admin.data.clean_names import search_clause as _clean_search
+            f3, p3 = _clean_search(_sc, "r.institute_raw", q)
+        finally:
+            _sc.close()
+        conds.append(f"(({f1}) OR ({f2}){' OR (' + f3 + ')' if f3 else ''})"); params.extend(p1 + p2 + p3)
 
 
 def api_results_rounds():
@@ -981,11 +988,15 @@ def api_results_colleges():
             c['courses'].add(r['cname'])
             c['opening'] = min(c['opening'], r['lo']) if r['lo'] is not None else c['opening']
             c['closing'] = max(c['closing'], r['hi']) if r['hi'] is not None else c['closing']
-        rows = sorted(g.values(), key=lambda c: (-c['allotted'], c['college']))
+        rows = list(g.values())
         for c in rows:
             c['courses'] = sorted(c['courses'])
         if _s(a.get('program')).lower() != 'dnb':
             _clean_names(conn, rows, field='college')
+        if _s(a.get('sort')) in ('institute', 'college'):     # A–Z on the clean name (2026-11-30)
+            rows.sort(key=lambda c: ((c.get('college_clean') or c['college']).lower(),))
+        else:
+            rows.sort(key=lambda c: (-c['allotted'], (c.get('college_clean') or c['college']).lower()))
         page = max(1, _int(a.get('page')) or 1)
         size = min(500, max(1, _int(a.get('page_size')) or 100))
         total = len(rows)
@@ -1321,7 +1332,9 @@ def api_results_cutoffs():
         sort = _s(a.get('sort')) or 'closing'     # default: lowest 2026 closing rank first (founder 2026-10-24)
         key = {'closing': lambda r: r['closing'], 'change': lambda r: (r['change'] is None, r['change'] or 0),
                'change_pct': lambda r: (r['change_pct'] is None, r['change_pct'] or 0),
-               'institute': lambda r: (r['institute'], r['course'], r['quota'], r['category'])}.get(sort)
+               # A–Z on the clean name the website shows (2026-11-30), the authority's spelling when not linked
+               'institute': lambda r: ((r.get('college_clean') or r['institute']).lower(), r['course'], r['quota'],
+                                       r['category'])}.get(sort)
         rows.sort(key=key or (lambda r: r['institute']), reverse=_s(a.get('desc')) in ('1', 'true'))
         page = max(1, _int(a.get('page')) or 1)
         size = min(500, max(1, _int(a.get('page_size')) or 100))
@@ -1417,15 +1430,17 @@ def api_results_leftover():
         allrows, seats, taken = _leftover_rows(conn, auth, year, rd)
         f = {k: _s(a.get(k)) for k in ('course', 'quota', 'category', 'state', 'college_type')}
         q = NM.norm(_s(a.get('q')))
+        _clean_names(conn, allrows)                # before the search: the clean name is searchable too (2026-11-30)
         rows = []
         for row in allrows:
             if any(f[x] and row[x] != f[x] for x in f):
                 continue
-            if q and not all(w in NM.norm(row['institute']) for w in q.split()):
+            if q and not all(w in NM.norm(row['institute']) for w in q.split()) \
+                    and not all(w in NM.norm(row.get('college_clean') or '') for w in q.split()):
                 continue
             rows.append(row)
-        _clean_names(conn, rows)
-        rows.sort(key=lambda r: (r['state'], r['institute'], r['course'], r['quota'], r['category']))
+        rows.sort(key=lambda r: (r['state'], (r.get('college_clean') or r['institute']).lower(), r['course'],
+                                 r['quota'], r['category']))
         page = max(1, _int(a.get('page')) or 1)
         size = min(500, max(1, _int(a.get('page_size')) or 100))
         later = int(rd.get('round_order') or 1) >= 2
