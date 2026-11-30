@@ -128,3 +128,60 @@ def annotate(conn, rows, field='institute', id_key='college_id', clean_key='coll
         r[id_key] = cid
         r[clean_key] = clean
     return rows
+
+
+# ── Search by the clean name (website ask 2026-11-30) ──────────────────────────────────────────────────────────────
+# The website now SHOWS college_clean, so a doctor types that spelling — but the rows store the authority's printed
+# name, which can read differently (e.g. "Siddhartha" vs an older printed name). These helpers let a name search also
+# find rows whose printed spelling belongs to a College Database college whose clean name matches the query. Same
+# forgiving match as api.smart_name_clause (token-AND + run-on), applied to the clean names in the cached map.
+_SEARCH_MAX_COLLEGES = 150      # broader query ("medical", "college") → the raw search already finds everything
+
+
+def _q_match(text, q):
+    qn = norm(q)
+    toks = [t for t in qn.split() if t][:6]
+    if not toks:
+        return False
+    tn = norm(text)
+    if all(t in tn for t in toks):
+        return True
+    d = qn.replace(' ', '')
+    return len(d) >= 4 and d in tn.replace(' ', '')
+
+
+def raw_keys_for(conn, q):
+    """Normalised printed spellings (map keys) of every college whose CLEAN name matches q. [] = none / too generic."""
+    if not norm(q):
+        return []
+    lookup_fn(conn)                                   # refresh the cached map when the College Database changed
+    m = _STATE['map'] or {}
+    rev = _STATE.get('rev')
+    if rev is None or _STATE.get('rev_v') != _STATE['version']:
+        rev = {}
+        for k, (cid, clean) in m.items():
+            rev.setdefault(cid, (clean, []))[1].append(k)
+        _STATE['rev'], _STATE['rev_v'] = rev, _STATE['version']
+    hits = [keys for cid, (clean, keys) in rev.items() if _q_match(clean, q)]
+    if not hits or len(hits) > _SEARCH_MAX_COLLEGES:
+        return []
+    return sorted({k for keys in hits for k in keys})
+
+
+def search_clause(conn, col_expr, q):
+    """→ (sql, params) matching col_expr whose printed spelling belongs to a college whose clean name matches q,
+    or (None, []) when there is nothing to add. A printed name with trailing address parts (MCC, ", Odisha") is
+    matched by its known spelling followed by more words — the same idea as lookup_fn's trailing-part rule."""
+    try:
+        keys = raw_keys_for(conn, q)
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        logging.warning("clean_names.search_clause: %s", e)
+        return None, []
+    if not keys:
+        return None, []
+    pats = keys + [k + ' %' for k in keys if ' ' in k]
+    return (f"btrim(regexp_replace(lower({col_expr}), '[^a-z0-9]+', ' ', 'g')) LIKE ANY(?)", [pats])
