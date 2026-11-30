@@ -602,6 +602,46 @@ def college_profile(master_id):
                            other_names=other_names, active_section='goocampus_in')
 
 
+@login_required
+def college_name_history(master_id):
+    """GET /admin/pg/college-database/<id>/name-history → JSON: every spelling this college was printed under
+    (authority / year / round / file / rows / loaded) + how it was matched. Read-only (founder 2026-11-30)."""
+    from flask import jsonify
+    if not _require_admin():
+        return jsonify({'ok': False, 'error': 'admin only'}), 403
+    from pg_admin.data import name_history as NH
+    conn = get_db()
+    try:
+        rows = NH.sightings(conn, master_id)
+        return jsonify({'ok': True, 'rows': rows,
+                        'spellings': len({r['spelling'] for r in rows}),
+                        'authorities': sorted({str(r['authority']) for r in rows if r['authority']})})
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logging.error("college_name_history: %s", e)
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+    finally:
+        conn.close()
+
+
+@login_required
+def college_name_history_xlsx():
+    """GET /admin/pg/college-database/name-history.xlsx — every college's name history, one Excel (read-only)."""
+    from flask import Response
+    if not _require_admin():
+        flash('Access denied', 'error'); return redirect(url_for('dashboard'))
+    from pg_admin.data import name_history as NH
+    conn = get_db()
+    try:
+        data, n = NH.xlsx(conn)
+    finally:
+        conn.close()
+    import time as _t
+    return Response(data, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition': f'attachment; filename="College_Name_History_{_t.strftime("%Y-%m-%d")}.xlsx"'})
+
+
 # ── Duplicate colleges: detector + surgical merge ────────────────────────────
 # The master keys a college by (kind, normalised name, normalised state), and
 # _norm_state collapses 'and'/'&'. Rows imported before that normalisation left
