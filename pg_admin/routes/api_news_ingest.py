@@ -770,6 +770,12 @@ def api_seatmatrix_dump():
                 f = r.get_json() or {}
             return jsonify({'ok': True, 'total_matched': f.get('total_matched'), 'seats_matched': f.get('seats_matched'),
                             'rows': (f.get('rows') or [])[:int(request.args.get('n') or 5)]})
+        if request.args.get('smraw'):           # stored seat-matrix rows of one body, every column, read-only (2026-11-30)
+            rows = conn.execute("SELECT * FROM pg_seat_matrix WHERE counselling_body=? AND academic_year=? ORDER BY sl_no, id",
+                                [request.args.get('smraw'), request.args.get('year') or '2026-27']).fetchall()
+            out = [{k: (v if v is None or isinstance(v, (int, float, str, bool)) else str(v)) for k, v in dict(r).items()}
+                   for r in rows]
+            return jsonify({'ok': True, 'n': len(out), 'rows': out})
         if request.args.get('nameaudit'):       # every printed college name → which College Database entry it shows as, read-only (2026-11-30)
             from pg_admin.data import clean_names as _CN
             look = _CN.lookup_fn(conn)
