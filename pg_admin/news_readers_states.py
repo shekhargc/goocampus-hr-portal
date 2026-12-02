@@ -752,6 +752,24 @@ def read_mizoram_posts(pages, include=None, exclude=None):
 
 
 # reader name (SOURCES[...]['reader']) → call with the source config
+def _merge_pages(reader, s):
+    """Run a one-page reader over every page of the source, merged by item_key (a failing extra page is skipped)."""
+    pages = s.get('pages') or [s['url']]
+    items, have = [], set()
+    for i, pg in enumerate(pages):
+        try:
+            got = reader(pg)
+        except Exception:
+            if i == 0:
+                raise
+            continue
+        for it in got:
+            if it['item_key'] not in have:
+                have.add(it['item_key'])
+                items.append(it)
+    return items
+
+
 DISPATCH = {
     'pdf_links_url': lambda s: read_pdf_links_url(s['url'], s.get('pages'), s.get('url_include'), s.get('include'), s.get('exclude')),
     'amru_hp': lambda s: read_amru_hp(s['url']),
@@ -765,7 +783,7 @@ DISPATCH = {
     'gmch_chd': lambda s: read_gmch_chd(s['url']),
     'hnbumu_pg': lambda s: read_hnbumu_pg(s['url']),
     'jceceb_grid': lambda s: read_jceceb_grid(s.get('pages') or [s['url']], s.get('include'), s.get('exclude')),
-    'jk_bopee': lambda s: read_jk_bopee(s['url']),
+    'jk_bopee': lambda s: _merge_pages(read_jk_bopee, s),      # NoticeBoard + Notifications (2026-12-02)
     'raj_orderportal': lambda s: read_raj_orderportal(s['dept_codes'], s.get('include'), s.get('exclude')),
     'raj_pg_portal': read_raj_pg_portal,
     'dmet_odisha': lambda s: read_dmet_odisha(s.get('pages') or [s['url']], s.get('include'), s.get('exclude')),

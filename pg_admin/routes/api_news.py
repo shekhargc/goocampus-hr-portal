@@ -588,6 +588,31 @@ def _ist_today():
     return (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
 
 
+_CLOSE_RE = re.compile(r"(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)|(12\s*noon|noon)", re.I)
+
+
+def _closed_today(time_text, today):
+    """A step that ends TODAY with a stated closing time already past in IST (website 2026-12-02: Puducherry's
+    'Registration & fee payment · 2 Dec · 5 PM' still read Today after 5 PM). The LAST clock time in the text is the
+    closing time ('11 AM to 5 PM' → 5 PM); 'after 4 PM' / 'midnight' / no time → never closed early."""
+    from datetime import datetime, timedelta
+    t = (time_text or '').strip()
+    if not t or re.search(r'\bafter\b|midnight|12\s*a\.?m', t, re.I):
+        return False
+    ms = list(_CLOSE_RE.finditer(t))
+    if not ms:
+        return False
+    m = ms[-1]
+    if m.group(4):
+        hh, mm = 12, 0
+    else:
+        hh, mm = int(m.group(1)) % 12, int(m.group(2) or 0)
+        if m.group(3).lower().startswith('p'):
+            hh += 12
+    now = datetime.utcnow() + timedelta(hours=5, minutes=30)
+    return now.date() == today and (now.hour, now.minute) >= (hh, mm)
+
+
 def counselling_status(conn, code, today=None, headings=None):
     """Where an authority's counselling is right now (2026-10-09; shape agreed with the
     website session): status not_started | in_progress | completed, rounds → steps
@@ -657,6 +682,8 @@ def counselling_status(conn, code, today=None, headings=None):
     rounds, flat = {}, []
     for (rnd, ev), v in steps.items():
         st = 'done' if v['end'] < today else ('live' if v['start'] <= today <= v['end'] else 'upcoming')
+        if st != 'done' and v['end'] == today and _closed_today(v['time'], today):
+            st = 'done'                       # closing time today already passed (IST)
         if ev in ('seat_processing', 'choice_locking') and rnd in result_out:
             st = 'done'
         # the loaded list counts only if it isn't OLDER than the step (website 2026-11-24: Rajasthan's 23 Nov
@@ -706,7 +733,11 @@ def counselling_status(conn, code, today=None, headings=None):
     extra = None
     if not dl:
         ex = [r for r in rows if r['event'] == 'other' and 'on hold' not in (r.get('label') or '').lower()
-              and (r['end_date'] or r['start_date']) >= today]
+              and (r['end_date'] or r['start_date']) >= today
+              and not ((r['end_date'] or r['start_date']) == today and _closed_today(r.get('time_text'), today))]
+        # an untimed step that ends today ("Eligible list published") is news, not a deadline — prefer anything still
+        # open after it ("Objections · 3 Dec, 11 AM"), website 2026-12-02
+        ex = [r for r in ex if not ((r['end_date'] or r['start_date']) == today and not r.get('time_text'))] or ex
         if ex:
             x = min(ex, key=lambda r: (r['end_date'] or r['start_date'], r['start_date']))
             extra = {'round': x['round'] or None, 'label': x.get('label') or 'Other', 'start': x['start_date'],
