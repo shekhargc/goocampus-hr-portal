@@ -208,7 +208,18 @@ def build(cache, out_path, opt):
     courses = {raw: (std, sec) for raw, std, sec in sm['COURSES'].values()}
     approved = {c['course'] for c in json.load(open(SHEET))['courses']}
     rows, unknown, cat_bad, rank_page = [], collections.Counter(), [], collections.Counter()
+    new_colleges = collections.Counter()
     sno = 0
+    rnd = opt.get('--round') or 'Round 1'
+    # Round 2 (2026-12-02): the institute pages list 'Round1' lines (seat kept from Round 1 → retained) and 'Round2' lines
+    # (Left Institute / Left Course set → upgraded from that Round 1 seat, else fresh). Round 1 accepts only 'Round1'.
+    allowed = {'Round 1': {'Round1'}, 'Round 2': {'Round1', 'Round2'}}.get(rnd)
+    if allowed is None:
+        raise SystemExit(f'--round {rnd!r} not supported')
+    nk = lambda t: re.sub(r'[^A-Z0-9]', '', t.upper())
+    raw_by_key = {}
+    for k in list(sm['COLLEGES']) + list(sm['HOSPITALS']):
+        raw_by_key.setdefault(nk(k), k)
     for stream in ('mdms', 'dnb'):
         for x in d['streams'][stream]['lines']:
             m = re.fullmatch(r'\((\d{3})\)\s*(.*?)\s*\[(Govt\.|Private)\]\s*Co-Education', x['inst'])
@@ -217,7 +228,9 @@ def build(cache, out_path, opt):
             raw, kind = re.sub(r'\s+', ' ', m.group(2)), m.group(3)
             names = sm['COLLEGES'] if stream == 'mdms' else sm['HOSPITALS']
             if raw not in names:
-                unknown[f'{stream} institute not in the seat-matrix map: {raw}'] += 1; continue
+                if not (opt.get('--allow-new-colleges') and stream == 'mdms'):
+                    unknown[f'{stream} institute not in the seat-matrix map: {raw}'] += 1; continue
+                new_colleges[raw] += 1     # Round 2 new colleges: the ingest's name memory resolves (or queues) them
             if x['branch'] not in courses:
                 unknown['course: ' + x['branch']] += 1; continue
             std, sec = courses[x['branch']]
@@ -225,8 +238,22 @@ def build(cache, out_path, opt):
                 unknown[f'{stream} course in the wrong stream: {x["branch"]}'] += 1; continue
             if x['category'] not in CATEGORY:
                 unknown['category: ' + x['category']] += 1; continue
-            if x['round'] != 'Round1':
+            if x['round'] not in allowed:
                 unknown['round: ' + x['round']] += 1; continue
+            prev = {}
+            if rnd != 'Round 1':
+                left = x['left_institute'] not in ('-', '')
+                status = 'retained' if x['round'] == 'Round1' else 'upgraded' if left else 'fresh'
+                if x['round'] == 'Round1' and left:
+                    unknown['Round1 line with a Left Institute'] += 1; continue
+                if left:
+                    lm = re.fullmatch(r'(.*?),?\s*\[\s*(GOVT\.|PRIVATE)\s*\]\s*CO-EDUCATION', x['left_institute'])
+                    praw = raw_by_key.get(nk(lm.group(1))) if lm else None
+                    if not praw or x['left_course'] not in courses:
+                        unknown['left seat: ' + x['left_institute'] + ' / ' + x['left_course']] += 1; continue
+                    prev = {'prev_institute_raw': praw, 'prev_course_raw': x['left_course'],
+                            'prev_course': courses[x['left_course']][0], 'prev_remarks': 'Round 1 seat (left)'}
+                prev.update({'round_status': status, 'round_status_raw': x['round'] + (' (left Round 1 seat)' if left else '')})
             if x['merit_state_rank'] is None or x['merit_list'] != stream:
                 unknown[f'{stream}: roll not on the {stream} merit list'] += 1; continue
             cat, inservice, _ = CATEGORY[x['category']]
@@ -248,13 +275,14 @@ def build(cache, out_path, opt):
             sno += 1
             rows.append({'sno': sno, 'rank': x['merit_state_rank'], 'rank_ai': x['merit_air'],
                          'quota_raw': f'{kind} ' + (minority or '') + (' in-service' if inservice else ''),
-                         'quota': quota, 'institute_raw': raw, 'institute': '' if sec == 'dnb' else names[raw],
+                         'quota': quota, 'institute_raw': raw, 'institute': '' if sec == 'dnb' else names.get(raw, ''),
                          'course_raw': x['branch'], 'course': std, 'section': sec,
                          'allotted_category': cat, 'allotted_category_raw': x['category'],
                          'candidate_category': x['merit_category'],
                          'remarks': f"{x['inst_code']}/{x['serial']}; allotted {x['date']}"
                                     + (f"; left {x['left_institute']} {x['left_course']}" if x['left_institute'] not in ('-', '') else '')})
             rows[-1]['quota_raw'] = rows[-1]['quota_raw'].strip()
+            rows[-1].update(prev)
             if stream == 'dnb':   # rank = position on the separate DNB merit list (96 lines), not the MD/MS list
                 rows[-1]['quota_raw'] = 'DNB list ' + rows[-1]['quota_raw']
                 rows[-1]['remarks'] += '; rank = UP DNB merit list rank'
@@ -269,7 +297,8 @@ def build(cache, out_path, opt):
                 'category': sorted({r['allotted_category'] for r in rows} - SP2025['category'])}
     C = lambda f, rs=rows: dict(collections.Counter(r[f] for r in rs).most_common())
     dates = sorted({x['date'] for s in d['streams'].values() for x in s['lines']})
-    pub = opt.get('--published-on') or ('-'.join(reversed(dates[0].split('/'))) if len(dates) == 1 else '')
+    iso = sorted('-'.join(reversed(x.split('/'))) for x in dates)
+    pub = opt.get('--published-on') or (iso[0] if len(iso) == 1 else iso[-1] if rnd != 'Round 1' else '')
     checks = {'lines': total, 'per_stream': {k: len(v['lines']) for k, v in d['streams'].items()},
               'institutes_walked': {k: v['institutes'] for k, v in d['streams'].items()},
               'serial_1_to_n_per_institute': True, 'allotment_dates': dates,
@@ -280,15 +309,20 @@ def build(cache, out_path, opt):
               'quota': C('quota'), 'category': C('allotted_category'), 'section': C('section'),
               'colleges': len({r['institute_raw'] for r in rows}), 'not_in_2025_spellings': not_2025,
               'fetched_at': d['fetched_at'], 'merit_files': d['merit_files']}
-    rnd = opt.get('--round') or 'Round 1'
+    if rnd != 'Round 1':
+        checks['by_round_status'] = C('round_status')
+    checks['new_colleges_not_in_seat_matrix_map'] = dict(new_colleges)
     body = {'authority_code': 'dmetup', 'year': '2026-27', 'round': rnd, 'round_order': int(opt.get('--round-order') or 1),
             'status': opt.get('--status') or 'final',
             'title': f'UP NEET PG 2026 {rnd} — Institute Wise Allotted Candidates (MD/MS/Diploma + DNB / Post-MBBS Diploma)',
             'published_on': pub, 'source_file_name': d['source'],
             'notes': ('No PDF published: read from upneet.gov.in "Allotted Candidate List → Allotted and Vacant Seat → '
-                      'Institute Wise Allotted Candidates Round- 1" (MDMS and DNB streams, every institute), fetched '
+                      f'Institute Wise Allotted Candidates" (MDMS and DNB streams, every institute), fetched '
                       f"{d['fetched_at']}. Names / roll numbers not kept. rank = UP state merit rank, rank_ai = NEET AIR "
-                      '(both from the UP Round 1 state merit lists by roll). UP prints no provisional/final label.'),
+                      f"(both from the UP state merit lists {', '.join(d['merit_files'].values())} by roll). "
+                      'UP prints no provisional/final label.'
+                      + (' Round 2: Round1 lines = seat kept from Round 1 (retained); Round2 lines with Left Institute = '
+                         'upgraded (prev_* = the Round 1 seat left), else fresh.' if rnd != 'Round 1' else '')),
             'rows': rows, 'checks': checks}
     json.dump(body, open(out_path, 'w'), indent=1, ensure_ascii=False)
     print(json.dumps({k: v for k, v in checks.items()}, indent=1, ensure_ascii=False))
@@ -300,6 +334,10 @@ def main():
     if not args or args[0] not in ('fetch', 'build'):
         raise SystemExit(__doc__)
     opt = {}
+    for k in ('--merit-mdms', '--merit-dnb', '--round', '--round-order', '--status', '--published-on'):
+        pass
+    if '--allow-new-colleges' in args:
+        args.remove('--allow-new-colleges'); opt['--allow-new-colleges'] = True
     for k in ('--merit-mdms', '--merit-dnb', '--round', '--round-order', '--status', '--published-on'):
         if k in args:
             i = args.index(k); opt[k] = args[i + 1]; del args[i:i + 2]
