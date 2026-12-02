@@ -735,6 +735,9 @@ def counselling_status(conn, code, today=None, headings=None):
         ex = [r for r in rows if r['event'] == 'other' and 'on hold' not in (r.get('label') or '').lower()
               and (r['end_date'] or r['start_date']) >= today
               and not ((r['end_date'] or r['start_date']) == today and _closed_today(r.get('time_text'), today))]
+        # an untimed step that ends today ("Eligible list published") is news, not a deadline — prefer anything still
+        # open after it ("Objections · 3 Dec, 11 AM"), website 2026-12-02
+        ex = [r for r in ex if not ((r['end_date'] or r['start_date']) == today and not r.get('time_text'))] or ex
         if ex:
             x = min(ex, key=lambda r: (r['end_date'] or r['start_date'], r['start_date']))
             extra = {'round': x['round'] or None, 'label': x.get('label') or 'Other', 'start': x['start_date'],
