@@ -82,6 +82,13 @@ SOURCES = {
                   'https://cee.kerala.gov.in/pgmonline2026/notification'],
         # course home pages: prospectus + menu PDFs + the "Important Dates" box (founder 2026-10-13)
         'home': ['https://cee.kerala.gov.in/pgm2026/', 'https://cee.kerala.gov.in/pgmonline2026/'],
+        # list sub-pages (allotment lists, last ranks, seat distribution, category lists) — missed until 2026-12-02
+        'extra_pdf_pages': [
+            {'url': 'https://cee.kerala.gov.in/pgm2026/allotlist', 'prefix': 'Kerala PG Medical 2026 — Allotment list — '},
+            {'url': 'https://cee.kerala.gov.in/pgm2026/last_rank', 'prefix': 'Kerala PG Medical 2026 — Last rank — '},
+            {'url': 'https://cee.kerala.gov.in/pgm2026/seatdistribution', 'prefix': 'Kerala PG Medical 2026 — Seat distribution — '},
+            {'url': 'https://cee.kerala.gov.in/pgm2026/catlist', 'prefix': 'Kerala PG Medical 2026 — Category list — ',
+             'exclude': 'Category List Revised'}],   # its link (catlist_new_FINAL.pdf) is dead (404)
         'reader': 'cee_kerala',
         'enabled': True,
     },
@@ -92,6 +99,10 @@ SOURCES = {
         'news_authority': 'state:Tamil Nadu',
         'url': 'https://tnmedicalselection.net/',
         'tag': 'cssPG002',                      # the site tags each news line by course; PG002 = PG Medical
+        # + PG004 = in-service DNB (allotments, vacancies, schedules, prospectus) — missed until 2026-12-02;
+        #   its post-diploma DNB (DNB-PDCET) lines are not NEET-PG → excluded
+        'tags': ['cssPG002', 'cssPG004'],
+        'exclude': 'PDCET|POST[\\s-]*DIPLOMA',
         'reader': 'tn_tagged',
         'enabled': True,
     },
@@ -243,6 +254,10 @@ SOURCES = {
         'news_authority': 'state:Haryana',
         'url': 'https://dmer.haryana.gov.in/',
         'reader': 'dmer_hr',
+        # MD/MS + Post-MBBS DNB counselling runs on hry.online-counselling.co.in (JS portal); its notices come from a
+        # public JSON feed — the whole 2026 season (40 notices) was missed until 2026-12-02. MDS lines dropped.
+        'extra_json_feeds': [{'url': 'https://hryapi.online-counselling.co.in/v1/api/notifications',
+                              'file_prefixes': ['ADMINMD12-', 'ADMINDNB12-'], 'exclude': '\\bMDS\\b|dental|BDS'}],
         'enabled': True,
     },
     # Uttar Pradesh: ready — Official: dgme.up.gov.in is the Directorate General of Medical Education & Training, UP (.gov.in); its home menu 'COUNSELLING & ALLOTMENT' -> /Welcome/counselling. The counselling 
@@ -330,6 +345,8 @@ SOURCES = {
         'authority_code': 'jk_bopee',
         'news_authority': 'state:Jammu & Kashmir',
         'url': 'https://jkbopee.gov.in/NoticeBoard.aspx',
+        # + the formal Notifications page (selection lists, schedules, merit lists, DNB) — missed until 2026-12-02
+        'pages': ['https://jkbopee.gov.in/NoticeBoard.aspx', 'https://jkbopee.gov.in/Notifications.aspx'],
         'reader': 'jk_bopee',
         'enabled': True,
     },
@@ -372,6 +389,10 @@ SOURCES = {
         'url': 'https://dmetodisha.in/PGMCC_Static/MEDICAL%20COUNSELLING%201/Notifications.html',
         'pages': ['https://dmetodisha.in/PGMCC_Static/MEDICAL%20COUNSELLING%201/Notifications.html', 'https://dmetodisha.in/PGMCC_Static/MEDICAL%20COUNSELLING%201/Information%20Bulletin.html', 'https://dmetodisha.in/PGMCC_Static/MEDICAL%20COUNSELLING%201/Counselling%20Schedule.html'],
         'reader': 'dmet_odisha',
+        # instruction manuals on the PG Medical home page (missed until 2026-12-02); its fixed folder
+        # 'DOWNLOADSPGM_22' is not a season → no_folder_year
+        'extra_pdf_pages': [{'url': 'https://dmetodisha.in/PGMCC_Static/MEDICAL%20COUNSELLING%201/PG_Medical_Home.html',
+                             'include': 'Instruction|Manual', 'exclude': 'Photo|Resiz', 'no_folder_year': True}],
         'enabled': True,
     },
     # Assam: needs_reader — dme.assam.gov.in is the official Assam DME site. Its home page has a link 'Admission Notice-UG/PG/Others(New)' → /node/95928, which 301-redirects to /latest/adm
@@ -387,8 +408,11 @@ SOURCES = {
         # the extra exclude for titles naming a year 2000-2025 (not '2025-26').
         'url': 'https://dme.assam.gov.in/document-details/educational-notice-0',
         'reader': 'pdf_links_lastmod',
-        'include': 'NEET[\\s_-]*PG|\\bPG\\b|P\\.G\\.|post[\\s-]*graduate|\\bMD\\b|\\bMS\\b|\\bDNB\\b|prospectus|bulletin',
+        # + PG_ / 'online counselling' / SHQ titles (Round 2 resume + admission list + SHQ notices missed until 2026-12-02)
+        'include': 'NEET[\\s_-]*PG|\\bPG\\b|P\\.G\\.|post[\\s-]*graduate|\\bMD\\b|\\bMS\\b|\\bDNB\\b|prospectus|bulletin'
+                   '|\\bPG[_\\s-]|online\\s+counsel|\\bSHQ\\b|State\\s+Health\\s+(Service\\s+)?Quota',
         'exclude': '\\bMDS\\b|dental|nursing|M\\.?\\s*Sc|pharm|ayush|homoeo|ayurved|post[\\s_-]*PG|\\bSR\\b|engagement'
+                   '|MBBS|\\bBDS\\b|B\\.?\\s*Sc|D\\.?\\s*Pharm|B\\.?\\s*Pharm|RIPAN|para\\s*medical|rural\\s+posting'
                    '|\\b20(?:0\\d|1\\d|2[0-5])\\b(?![-\u2013/]\\s*(?:20)?2[67])',
         'enabled': True,
     },
@@ -412,6 +436,10 @@ SOURCES = {
         'reader': 'badge_list',
         'include': 'NEET[\\s_-]*PG|\\bP\\.?\\s*G\\.?\\b|post[\\s-]*graduate|\\bMD\\b|\\bM\\.?S\\.?\\b(?!c)|\\bDNB\\b|MD\\s*/\\s*MS',
         'exclude': '\\bMDS\\b|dental|nursing|M\\.?\\s*Sc|pharm|ayush|homoeo|ayurved|post[\\s_-]*PG|engagement|projectionist|\\bMS\\s*\\(RP\\)|study\\s+leave',
+        # the counselling portal carries SOPs / surrender notices / instructions the DHS page never lists (2026-12-02)
+        'extra_pdf_pages': [{'url': 'https://manipurmc.mn.gov.in/',
+                             'include': '(Medical\\s+)?PG|Post[\\s-]*Graduate|MD/MS|SOP|surrender|Instruction',
+                             'exclude': 'NEET[\\s-]*UG|Stray|MBBS|\\bUG\\b'}],
         'enabled': True,
     },
     # Arunachal Pradesh: no_pg_2026_yet — Official link: the Arunachal Health & FW dept site health.arunachal.gov.in → 'Directorate of Medical Education (T&R)' page (/dometr.php) links to https://www.dm
@@ -421,7 +449,8 @@ SOURCES = {
         'authority_code': 'arunachal',
         'news_authority': 'state:Arunachal Pradesh',
         'url': 'https://dmetrap.in/notices/',
-        'feeds': ['https://dmetrap.in/notices/feed/'],
+        # 2026 PG posts are ordinary site posts, not 'notices' → read the site-wide feed too (missed until 2026-12-02)
+        'feeds': ['https://dmetrap.in/notices/feed/', 'https://dmetrap.in/feed/', 'https://dmetrap.in/feed/?paged=2'],
         'reader': 'wp_feed',
         'include': 'NEET[\\s_-]*PG|\\bP\\.?\\s*G\\.?\\b|post[\\s-]*graduate|\\bMD\\b|MD\\s*/\\s*MS|\\bDNB\\b',
         'exclude': '\\bMDS\\b|dental|nursing|M\\.?\\s*Sc|pharm|ayush|homoeo|ayurved|post[\\s_-]*PG',
@@ -569,7 +598,7 @@ def in_season(it, season_from=None):
     # — its "2026" page still lists the whole NEET-PG 2025 round, mostly undated (2026-10-16). Not for dated
     # notices: Odisha's fixed folder "DOWNLOADSPGM_22" read as 2022 hid its Oct 2026 notices (2026-10-22).
     yy = [int(x) for x in re.findall(r'(?i)(?:PGM?|NEET[-_]?PG)[-_]?(\d{2})(?=[/_.+-])', it.get('url') or '')]
-    if yy and max(yy) < y % 100:
+    if yy and max(yy) < y % 100 and not it.get('no_folder_year'):
         return False
     return True                       # undated on a current-season page → keep
 
@@ -880,7 +909,7 @@ def read_tn_tagged(url, tag):
                 except ValueError: pass
             items.append({'item_key': href, 'raw_title': raw, 'title': title, 'url': href,
                           'kind': _kind(href), 'notice_date': d})
-    if not items:
+    if not items and tag == 'cssPG002':
         raise ValueError('No PG Medical notices found — the site layout may have changed.')
     return items
 
@@ -926,6 +955,8 @@ def read_source(code):
             have.add(it['item_key'])
             if xp.get('prefix'):
                 it['title'] = xp['prefix'] + re.sub(r'\s*\bPDF\s*$', '', it['title'], flags=re.I)
+            if xp.get('no_folder_year'):
+                it['no_folder_year'] = True
             items.append(it)
     for xp in SOURCES[code].get('extra_postback_pages') or []:   # PDFs behind __doPostBack buttons (2026-12-02)
         try:
@@ -936,6 +967,16 @@ def read_source(code):
         titles = {norm_title(i.get('title')) for i in items}      # same notice on the main page → skip
         for it in got:
             if it['item_key'] not in have and norm_title(it['title']) not in titles:
+                have.add(it['item_key'])
+                items.append(it)
+    for xf in SOURCES[code].get('extra_json_feeds') or []:      # e.g. Haryana's counselling-portal notice feed
+        try:
+            got = read_json_notice_feed(xf['url'], xf.get('file_prefixes'), xf.get('exclude'))
+        except Exception as e:
+            logging.warning("news scrape %s json feed %s: %s", code, xf['url'], e)
+            continue
+        for it in got:
+            if it['item_key'] not in have:
                 have.add(it['item_key'])
                 items.append(it)
     for fd in SOURCES[code].get('fixed_docs') or []:      # e.g. a brochure on another page
@@ -953,7 +994,12 @@ def _read_source(code):
     if src['reader'] == 'cee_kerala':
         return read_cee_kerala(src.get('pages') or [src['url']], src.get('home'))
     if src['reader'] == 'tn_tagged':
-        return read_tn_tagged(src['url'], src['tag'])
+        items = []
+        for tg in (src.get('tags') or [src['tag']]):
+            items += [i for i in read_tn_tagged(src['url'], tg) if i['item_key'] not in {x['item_key'] for x in items}]
+        if src.get('exclude'):
+            items = [i for i in items if not re.search(src['exclude'], i['title'], re.I)]
+        return items
     from pg_admin import news_readers_states as _SR      # batch-3 state readers
     if src['reader'] in _SR.DISPATCH:
         return _SR.DISPATCH[src['reader']](src)
@@ -1135,16 +1181,75 @@ def _fetch_postback_pdf(url):
     return p.content, name
 
 
+def _json_feed_notices(api_url):
+    import requests
+    r = requests.get(api_url, timeout=(10, 60), headers={'User-Agent': UA}, proxies=_proxies())
+    r.raise_for_status()
+    body = (r.json() or {}).get('body') or {}
+    return (body.get('notice') or []) + (body.get('news') or [])
+
+
+def read_json_notice_feed(api_url, file_prefixes=None, exclude=None):
+    """online-counselling.co.in portals (Haryana, 2026-12-02): GET <api>/notifications → body.notice[] with subject,
+    content, fileName, validFrom and `extension` = a SIGNED S3 link that expires in minutes. So url =
+    '<api>#file=<fileName>' and fetch_pdf() re-reads the feed for a fresh link. item_key = 'hry:<fileName>'."""
+    from urllib.parse import quote
+    out, seen = [], set()
+    for n in _json_feed_notices(api_url):
+        fn = (n.get('fileName') or '').strip()
+        if not fn or fn in seen:
+            continue
+        if file_prefixes and not any(fn.startswith(p) for p in file_prefixes):
+            continue
+        subj, cont = _text(n.get('subject') or ''), _text(n.get('content') or '')
+        title = subj if not cont or cont.lower().startswith(subj.lower()) else f"{subj} — {cont}"
+        title = (cont if cont.lower().startswith(subj.lower()) and cont else title)[:300]
+        if exclude and re.search(exclude, f"{title} {fn}", re.I):
+            continue
+        seen.add(fn)
+        d = None
+        try:
+            d = date.fromisoformat((n.get('validFrom') or '')[:10])
+        except ValueError:
+            pass
+        out.append({'item_key': 'hry:' + fn, 'raw_title': title, 'title': title,
+                    'url': api_url + '#file=' + quote(fn), 'kind': 'pdf', 'notice_date': d})
+    return out
+
+
+def _fetch_json_feed_file(url):
+    import requests
+    from urllib.parse import unquote
+    api, fn = url.split('#file=', 1)
+    fn = unquote(fn)
+    n = next((x for x in _json_feed_notices(api) if (x.get('fileName') or '') == fn), None)
+    if not n or not n.get('extension'):
+        return None, 'notice no longer in the feed'
+    r = requests.get(n['extension'], timeout=(10, 120), headers={'User-Agent': UA}, proxies=_proxies())
+    r.raise_for_status()
+    if not r.content.startswith(b'%PDF'):
+        return None, 'the link did not return a PDF'
+    return r.content, re.sub(r'[^A-Za-z0-9._-]+', '_', fn)[:200]
+
+
 def fetch_pdf(url):
     """Download an official notice PDF → (bytes, filename) or (None, reason)."""
     import requests
+    if '#file=' in (url or ''):                   # a JSON-feed notice with an expiring signed link
+        try:
+            return _fetch_json_feed_file(url)
+        except Exception as e:
+            return None, str(e)[:200]
     if '#pdf=' in (url or ''):                    # a postback-button notice (read_postback_pdfs)
         try:
             return _fetch_postback_pdf(url)
         except Exception as e:
             return None, str(e)[:200]
+    hdr = {'User-Agent': UA}
+    if 'jkbopee.gov.in/Pdf/Downloader' in url:     # BOPEE serves the PDF only with its own page as Referer (2026-12-02)
+        hdr['Referer'] = 'https://jkbopee.gov.in/Notifications.aspx'
     try:
-        r = requests.get(url, timeout=(10, 60), headers={'User-Agent': UA}, stream=True, proxies=_proxies())
+        r = requests.get(url, timeout=(10, 60), headers=hdr, stream=True, proxies=_proxies())
         r.raise_for_status()
         buf = bytearray()
         for chunk in r.iter_content(64 * 1024):
