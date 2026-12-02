@@ -6,7 +6,7 @@ Import (X-News-Key, from the team's Mac — tools/results/):
                                     (pg_admin/name_memory.py) so every authority's spelling lands on one
                                     standard name; unsure names wait in /admin/pg/name-memory.
 Read (X-PG-Key, goocampus.in dashboard + Counselling Desk):
-  GET /api/pg/results/rounds        which results exist (authority, round, provisional/final, short_name,
+  GET /api/pg/results/rounds        which results exist (authority, round, provisional/final, short_name, dnb_count,
                                     revised = corrected list re-published, replaced_at, notice + notice_url)
   POST /api/pg/results/notice       (X-News-Key) set / clear one round's notice; team: /admin/pg/result-rounds
   GET /api/pg/results               search allotments (rank, college, course, quota, category, state, type)
@@ -432,9 +432,18 @@ def api_results_rounds():
             "COALESCE(notice_url, '') AS notice_url FROM pg_results_source "
             "WHERE COALESCE(is_hidden,0)=0 ORDER BY (authority_code<>'mcc'), authority_code, round_order, "
             "(round LIKE '%%(%%'), round").fetchall()   # main list before its side lists ('Round 2 (PwD)') on a tie
+        try:     # DNB rows per list — the website's DNB page drops lists with none (2026-12-02)
+            dnb = {(d['authority_code'], d['academic_year'], d['round']): int(d['n']) for d in conn.execute(
+                "SELECT authority_code, academic_year, round, COUNT(*) AS n FROM pg_results "
+                "WHERE COALESCE(section,'')='dnb' GROUP BY 1,2,3").fetchall()}
+        except Exception:
+            conn.rollback()
+            dnb = None
         out = []
         for r in rows:
             r = dict(r)
+            if dnb is not None:
+                r['dnb_count'] = dnb.get((r['authority_code'], r['academic_year'], r['round']), 0)
             a = get_authority(r['authority_code'])
             r['authority_name'] = (a.get('name') if isinstance(a, dict) else (a[1] if a else '')) or r['authority_code']
             r['state'] = (a.get('state') if isinstance(a, dict) else (a[2] if a else '')) or ''
