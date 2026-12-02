@@ -321,9 +321,11 @@ SOURCES = {
         'short': 'Uttarakhand',
         'authority_code': 'hnbumu',
         'news_authority': 'state:Uttarakhand',
-        'url': 'https://meta-secure.com/HNBUMU_NEETPG',
+        # founder 2026-12-02: switch ON — the live 2026 MD/MS portal is HNBUMU_MDMS (linked from hnbumu.ac.in as
+        # "NEET PG 2026 Uttarakhand state centralized counselling"); HNBUMU_NEETPG was last year's
+        'url': 'https://meta-secure.com/HNBUMU_MDMS',
         'reader': 'hnbumu_pg',
-        'enabled': False,      # founder 2026-10-13: off for now — PDFs are on the vendor portal (meta-secure.com), not an official domain
+        'enabled': True,
     },
     # Jharkhand: needs_reader — Official: jceceb.jharkhand.gov.in = Jharkhand Combined Entrance Competitive Examination Board; home page menu Notices » "Counselling Notices" (Links/counselling.aspx) and "Download
     'jceceb_pg': {
@@ -466,7 +468,9 @@ SOURCES = {
         'reader': 'pdf_links_lastmod',
         'include': 'NEET[\\s-]*PG|PG[\\s-]*NEET|post[\\s-]*MBBS|\\bMD\\b|MD\\s*/\\s*MS|\\bDNB\\b|Post[\\s-]*Graduate\\s+(Medical|Degree|Diploma|course|seat|counsel|admission)|\\bPG\\s+(Medical|Degree|Diploma|course|seat|counsel|admission)|CPS\\s+Mumbai',
         'exclude': 'study\\s+leave|nursing|pharm|M\\.?\\s*Sc|AYUSH|ayurved|homoeo|BAMS|BHMS|\\bMDS\\b|dental|bond|RIPANS|paramedical|para-medical',
-        'enabled': False,      # 2026-10-13: Meghalaya has no own PG counselling (MCC + RIMS Imphal); NEIGRIHMS is a central institute, not a counselling body
+        # founder 2026-12-02: switch ON — DHS(MER) posts NBE post-MBBS diploma admission notices here (no own MD/MS counselling)
+        'include': 'NBE|Post\\s*MBBS|\\bDNB\\b|\\bPG\\b|Post[\\s-]*Graduate',
+        'enabled': True,
     },
     # Mizoram: no_pg_2026_yet — Mizoram does run a state-quota NEET-PG counselling: the State Selection Board under the Dept of Higher & Technical Education (dhte.mizoram.gov.in, official) for
     'dict_mz_pg': {
