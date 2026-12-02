@@ -812,7 +812,7 @@ def _next_list_rows(conn, auth, year, rnd_no, dnb=False):
         k = (m['i'], course, _qn(m['q']), m['k'] or '')
         label = label or (m['lbl'] or '')
         a = agg.setdefault(k, {'institute': m['i'], 'course': course, 'quota': _qn(m['q']), 'category': m['k'] or '',
-                               'state': m['state'] or '', 'college_type': _college_type(m['institute_type']),
+                               'state': (_canon_state(m['state']) if dnb else m['state']) or '', 'college_type': _college_type(m['institute_type']),
                                'seats': 0, 'allotted': None, 'left': 0, 'added_seats': 0, 'from_round': rnd_no + 1})
         a['seats'] += int(m['s'] or 0)
         a['left'] += int(m['s'] or 0)
