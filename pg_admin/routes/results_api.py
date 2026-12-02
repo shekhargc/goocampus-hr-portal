@@ -783,16 +783,27 @@ def _next_list_rows(conn, auth, year, rnd_no, dnb=False):
                 "FROM pg_seat_matrix WHERE authority_code=? AND academic_year=? AND COALESCE(cutoff_course,'')<>'' "
                 "AND COALESCE(course_code,'')<>'' GROUP BY 1,2 ORDER BY 3 DESC", [auth, year]).fetchall():
             cmap.setdefault(r['cc'], r['sc'])
+        dmap = {}
+        if dnb:     # DNB course as the closing-ranks tab names it: the authority's own results print the same text
+            for r in conn.execute(  # without the code — '(NBEMS) GENERAL MEDICINE (DMED)' → 'DNB - General Medicine'
+                    "SELECT course_raw AS cr, course AS c, COUNT(*) AS n FROM pg_results WHERE authority_code=? "
+                    "AND academic_year=? AND COALESCE(section,'')='dnb' AND COALESCE(course,'')<>'' "
+                    "AND COALESCE(course_raw,'')<>'' GROUP BY 1,2 ORDER BY 3 DESC", [auth, year]).fetchall():
+                dmap.setdefault(NM.norm(r['cr']), r['c'])
     except Exception as e:
         conn.rollback()
         logging.warning("_next_list_rows: %s", e)
         return None
+
+    def _dnb_course(rc):
+        rc = rc or ''
+        return (dmap.get(NM.norm(rc)) or dmap.get(NM.norm(re.sub(r'\s*\([^()]*\)\s*$', '', rc))) or rc)
     total, new = sum(int(m['s'] or 0) for m in found), sum(int(m['n'] or 0) for m in found)
     if not total or new >= total:              # nothing, or a list of added seats only
         return None
     agg, label = {}, ''
     for m in found:
-        course = (m['rc'] or '') if dnb else (m['sc'] or cmap.get(m['cc']) or m['rc'] or '')
+        course = _dnb_course(m['rc']) if dnb else (m['sc'] or cmap.get(m['cc']) or m['rc'] or '')
         k = (m['i'], course, _qn(m['q']), m['k'] or '')
         label = label or (m['lbl'] or '')
         a = agg.setdefault(k, {'institute': m['i'], 'course': course, 'quota': _qn(m['q']), 'category': m['k'] or '',
