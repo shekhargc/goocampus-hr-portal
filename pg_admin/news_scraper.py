@@ -167,10 +167,13 @@ SOURCES = {
         'authority_code': 'bceceb',
         'news_authority': 'state:Bihar',
         'url': 'https://bceceboard.bihar.gov.in/PGMACIndex.php',
-        'pages': ['https://bceceboard.bihar.gov.in/PGMACIndex.php', 'https://bceceboard.bihar.gov.in/NoticeBoard.php'],
+        # + home page (2026-12-02): results, seat matrices, opening/closing ranks, fee structure and prospectus are
+        #   linked ONLY from the home page (pdf_Result / pdf_Seat / pdf_Web / pdf_Pros), never from the PGMAC notice board
+        'pages': ['https://bceceboard.bihar.gov.in/PGMACIndex.php', 'https://bceceboard.bihar.gov.in/NoticeBoard.php',
+                  'https://bceceboard.bihar.gov.in/'],
         'reader': 'pdf_links_soft',
         'include': 'P(?:GM|MG)AC(?!\\s*[\\[(]?\\s*AYUSH)|Post\\s*Graduate\\s*Medical|PG\\s*Medical|NEET\\s*\\(?\\s*PG',
-        'exclude': '^(?!.*PGMAC\\s*/).*(AYUSH|UNANI|HOMOEO|AYURVED|DENTAL|PGDAC)|P(?:GM|MG)AC\\s*-?\\s*20(?:1\\d|2[0-4])\\b',
+        'exclude': '^(?!.*PGMAC\\s*/).*(AYUSH|UNANI|HOMOEO|HOMEO|AYURVED|DENTAL|PGDAC)|P(?:GM|MG)AC\\s*-?\\s*20(?:1\\d|2[0-4])\\b',
         'enabled': True,
     },
     # Punjab: ready — Official: bfuhs.ac.in > Admissions (index1.aspx) > "NEET PG 2026" -> https://admission.bfuhsonline.ac.in/mdms/mdms.asp (BFUHS admissions subdomain, bfuhsonline.ac.in). The one page
@@ -255,6 +258,12 @@ SOURCES = {
         'exclude': '\\bMDS\\b|DENTAL|\\bUG\\b|MBBS|\\bBDS\\b|bond|deploy|senior resident|junior resident|\\bDM\\s*/\\s*M\\.?CH|NEET[\\s-]*SS|PNDT',
         'strip': 'Size\\s*:.*$',
         'max_rows': 150,
+        # upneet.gov.in (the UP counselling site) posts merit lists / seat matrices that dgme.up.gov.in never lists —
+        # e.g. the Round 2 merit lists + seat matrices were missed (2026-12-02). Its notices are postback buttons.
+        'extra_postback_pages': [{
+            'url': 'https://upneet.gov.in/',
+            'include': 'NEET[\\s-]*PG|\\bPG\\b|M\\.?D\\.?\\s*/\\s*M\\.?S|MDMS|D\\.?N\\.?B',
+            'exclude': '\\bMDS\\b|PGMDS|DENTAL|\\bBDS\\b|\\bUG\\b|NEET[\\s-]*UG'}],
         'enabled': True,
     },
     # Dadra & Nagar Haveli: unreachable — vbch.dnh.nic.in (Shri Vinoba Bhave Civil Hospital / NAMO MERI site, the homepage listed in authorities.py) does not resolve at all — NXDOMAIN on this Mac and via 8.8.8.8; namomeri.
@@ -918,6 +927,17 @@ def read_source(code):
             if xp.get('prefix'):
                 it['title'] = xp['prefix'] + re.sub(r'\s*\bPDF\s*$', '', it['title'], flags=re.I)
             items.append(it)
+    for xp in SOURCES[code].get('extra_postback_pages') or []:   # PDFs behind __doPostBack buttons (2026-12-02)
+        try:
+            got = read_postback_pdfs(xp['url'], xp.get('include'), xp.get('exclude'))
+        except Exception as e:
+            logging.warning("news scrape %s postback page %s: %s", code, xp['url'], e)
+            continue
+        titles = {norm_title(i.get('title')) for i in items}      # same notice on the main page → skip
+        for it in got:
+            if it['item_key'] not in have and norm_title(it['title']) not in titles:
+                have.add(it['item_key'])
+                items.append(it)
     for fd in SOURCES[code].get('fixed_docs') or []:      # e.g. a brochure on another page
         if fd['url'] not in have:
             items.append({'item_key': fd['url'], 'raw_title': fd['title'], 'title': fd['title'],
@@ -1059,9 +1079,70 @@ def start_scheduler():
 MAX_PDF_BYTES = 600 * 1024 * 1024
 
 
+_PB_ANCHOR = re.compile(r"__doPostBack\(&#39;([^&']+)&#39;[^>]*>(.*?)</a>", re.S)
+
+
+def _pb_title(raw):
+    return re.sub(r'\s+', ' ', _html.unescape(re.sub(r'<[^>]+>', '', raw))).strip()
+
+
+def read_postback_pdfs(page_url, include=None, exclude=None):
+    """ASP.NET pages whose notices are __doPostBack buttons that return the PDF inline (no file URL), e.g.
+    upneet.gov.in's notice ticker (founder 2026-12-02: UP Round 2 merit lists / seat matrices were missed).
+    The control ids shift as notices are added, so a notice is keyed by its TITLE; url = page + '#pdf=<title>'
+    and fetch_pdf() re-reads the page and clicks the button with that title."""
+    import requests
+    from urllib.parse import quote
+    r = requests.get(page_url, timeout=(10, 60), headers={'User-Agent': UA}, proxies=_proxies())
+    r.raise_for_status()
+    out, seen = [], set()
+    for target, raw in _PB_ANCHOR.findall(r.text):
+        t = _pb_title(raw)
+        if not t or t in seen:
+            continue
+        seen.add(t)
+        if include and not re.search(include, t, re.I):
+            continue
+        if exclude and re.search(exclude, t, re.I):
+            continue
+        key = 'pb:' + re.sub(r'[^a-z0-9]+', '-', t.lower()).strip('-')[:180]
+        out.append({'item_key': key, 'raw_title': t, 'title': t, 'url': page_url + '#pdf=' + quote(t),
+                    'kind': 'pdf', 'notice_date': None})
+    return out
+
+
+def _fetch_postback_pdf(url):
+    """'<page>#pdf=<title>' → click the __doPostBack button with that exact title → (bytes, name)."""
+    import requests
+    from urllib.parse import unquote
+    page, title = url.split('#pdf=', 1)
+    title = unquote(title)
+    s = requests.Session()
+    s.headers['User-Agent'] = UA
+    r = s.get(page, timeout=(10, 60), proxies=_proxies())
+    r.raise_for_status()
+    target = next((tg for tg, raw in _PB_ANCHOR.findall(r.text) if _pb_title(raw) == title), None)
+    if not target:
+        return None, 'notice no longer on the page'
+    form = {m.group(1): _html.unescape(m.group(2)) for m in
+            re.finditer(r'<input[^>]+name="(__[A-Z]+)"[^>]*value="([^"]*)"', r.text)}
+    form.update({'__EVENTTARGET': target, '__EVENTARGUMENT': ''})
+    p = s.post(page, data=form, timeout=(10, 120), proxies=_proxies())
+    p.raise_for_status()
+    if not p.content.startswith(b'%PDF'):
+        return None, 'the button did not return a PDF'
+    name = re.sub(r'[^A-Za-z0-9]+', '_', title).strip('_')[:120] + '.pdf'
+    return p.content, name
+
+
 def fetch_pdf(url):
     """Download an official notice PDF → (bytes, filename) or (None, reason)."""
     import requests
+    if '#pdf=' in (url or ''):                    # a postback-button notice (read_postback_pdfs)
+        try:
+            return _fetch_postback_pdf(url)
+        except Exception as e:
+            return None, str(e)[:200]
     try:
         r = requests.get(url, timeout=(10, 60), headers={'User-Agent': UA}, stream=True, proxies=_proxies())
         r.raise_for_status()
