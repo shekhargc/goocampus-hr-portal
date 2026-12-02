@@ -796,8 +796,12 @@ def _next_list_rows(conn, auth, year, rnd_no, dnb=False):
         return None
 
     def _dnb_course(rc):
-        rc = rc or ''
-        return (dmap.get(NM.norm(rc)) or dmap.get(NM.norm(re.sub(r'\s*\([^()]*\)\s*$', '', rc))) or rc)
+        t = rc = rc or ''
+        for _ in range(3):      # drop trailing codes one at a time: '… (ENT) (DENT)' → '… (ENT)' → '…'
+            if dmap.get(NM.norm(t)):
+                return dmap[NM.norm(t)]
+            t = re.sub(r'\s*\([^()]*\)\s*$', '', t)
+        return rc
     total, new = sum(int(m['s'] or 0) for m in found), sum(int(m['n'] or 0) for m in found)
     if not total or new >= total:              # nothing, or a list of added seats only
         return None
