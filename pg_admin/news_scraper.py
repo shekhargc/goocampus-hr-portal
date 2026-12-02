@@ -102,7 +102,7 @@ SOURCES = {
         # + PG004 = in-service DNB (allotments, vacancies, schedules, prospectus) — missed until 2026-12-02;
         #   its post-diploma DNB (DNB-PDCET) lines are not NEET-PG → excluded
         'tags': ['cssPG002', 'cssPG004'],
-        'exclude': 'PDCET|POST[\\s-]*DIPLOMA',
+        'exclude': 'PDCET|^(?!.*POST[\\s-]*MBBS).*POST[\\s-]*DIPLOMA',   # post-diploma-ONLY lines; "Post MBBS and Post Diploma" lists stay
         'reader': 'tn_tagged',
         'enabled': True,
     },
