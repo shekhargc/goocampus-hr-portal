@@ -746,19 +746,26 @@ LEFTOVER_OK = ('mcc',)     # authorities whose per-seat 'seats left' list is rel
 NEXT_LIST_NOT_LEFTOVER = ('acpmec', 'ntruhs')
 
 
-def _next_list_rows(conn, auth, year, rnd_no):
+def _next_list_rows(conn, auth, year, rnd_no, dnb=False):
     """Seats left after Round N = the authority's OFFICIAL Round N+1 vacant seat list (founder 2026-11-30: "after
     Round 2 it is nothing but the Round 3 vacancy list") — the later-round list stored in the Seat Matrix
     (superseded=2, round_no=N+1, list_type 'vacancy'). Seats newly added for Round N+1 stay in, tagged added_seats.
-    → (rows, seats, round_label) or None when there is no such list (or it is an added-seats-only list)."""
+    → (rows, seats, round_label) or None when there is no such list (or it is an added-seats-only list).
+    dnb=True (2026 DNB Closing Ranks section, founder 2026-12-02): the DNB lines of that list ONLY, hospital and
+    course exactly as the authority printed them (never matched to our college list)."""
     if auth in NEXT_LIST_NOT_LEFTOVER:
         return None
     from pg_admin.routes.api_seat_matrix import _NO_DNB
     from pg_admin.routes.api import HIDE_DNB
     no_dnb = _NO_DNB.replace('course_name', 'm.course_name').replace("COALESCE(section", "COALESCE(m.section")
+    if dnb:
+        sec_sql, inst_sql, sc_sql = f"AND NOT {no_dnb} ", "m.college_name", "m.course_name"
+    else:
+        sec_sql = f"AND {no_dnb} " if HIDE_DNB else ""
+        inst_sql, sc_sql = "COALESCE(NULLIF(m.cutoff_institute,''), m.college_name)", "COALESCE(m.cutoff_course,'')"
     try:
         found = conn.execute(
-            "SELECT COALESCE(NULLIF(m.cutoff_institute,''), m.college_name) AS i, COALESCE(m.cutoff_course,'') AS sc, "
+            f"SELECT {inst_sql} AS i, {sc_sql} AS sc, "
             "m.course_name AS rc, regexp_replace(COALESCE(m.course_code,''), '[[:space:]]', '', 'g') AS cc, "
             "COALESCE(NULLIF(m.cutoff_quota,''), m.quota) AS q, "
             "COALESCE(NULLIF(m.cutoff_category,''), m.category) AS k, m.state, m.institute_type, "
@@ -766,7 +773,7 @@ def _next_list_rows(conn, auth, year, rnd_no):
             "JOIN pg_seat_matrix_source s ON s.counselling_body=m.counselling_body AND s.academic_year=m.academic_year "
             "WHERE COALESCE(s.superseded,0)=2 AND COALESCE(s.round_no,1)=? AND COALESCE(s.list_type,'')='vacancy' "
             "AND COALESCE(NULLIF(m.authority_code,''), s.authority_code)=? AND m.academic_year=? "
-            "AND COALESCE(m.college_name,'')<>'' " + (f"AND {no_dnb} " if HIDE_DNB else "") +
+            "AND COALESCE(m.college_name,'')<>'' " + sec_sql +
             "GROUP BY 1,2,3,4,5,6,7,8", [rnd_no + 1, auth, year]).fetchall()
         # standard course name per printed course code, from the authority's lines that ARE linked to a cut-off
         # (a seat new this year has none: 'ASTH' → 'MD - Anaesthesiology', not MCC's 'M.D. Anaesthesiology (ASTH)')
@@ -776,16 +783,32 @@ def _next_list_rows(conn, auth, year, rnd_no):
                 "FROM pg_seat_matrix WHERE authority_code=? AND academic_year=? AND COALESCE(cutoff_course,'')<>'' "
                 "AND COALESCE(course_code,'')<>'' GROUP BY 1,2 ORDER BY 3 DESC", [auth, year]).fetchall():
             cmap.setdefault(r['cc'], r['sc'])
+        dmap = {}
+        if dnb:     # DNB course as the closing-ranks tab names it: the authority's own results print the same text
+            for r in conn.execute(  # without the code — '(NBEMS) GENERAL MEDICINE (DMED)' → 'DNB - General Medicine'
+                    "SELECT course_raw AS cr, course AS c, COUNT(*) AS n FROM pg_results WHERE authority_code=? "
+                    "AND academic_year=? AND COALESCE(section,'')='dnb' AND COALESCE(course,'')<>'' "
+                    "AND COALESCE(course_raw,'')<>'' GROUP BY 1,2 ORDER BY 3 DESC", [auth, year]).fetchall():
+                dmap.setdefault(NM.norm(r['cr']).replace(' ', ''), r['c'])   # spaces off: PDFs split words
     except Exception as e:
         conn.rollback()
         logging.warning("_next_list_rows: %s", e)
         return None
+
+    def _dnb_course(rc):
+        t = rc = rc or ''
+        for _ in range(3):      # drop trailing codes one at a time: '… (ENT) (DENT)' → '… (ENT)' → '…'
+            hit = dmap.get(NM.norm(t).replace(' ', ''))
+            if hit:
+                return hit
+            t = re.sub(r'\s*\([^()]*\)\s*$', '', t)
+        return rc
     total, new = sum(int(m['s'] or 0) for m in found), sum(int(m['n'] or 0) for m in found)
     if not total or new >= total:              # nothing, or a list of added seats only
         return None
     agg, label = {}, ''
     for m in found:
-        course = m['sc'] or cmap.get(m['cc']) or m['rc'] or ''
+        course = _dnb_course(m['rc']) if dnb else (m['sc'] or cmap.get(m['cc']) or m['rc'] or '')
         k = (m['i'], course, _qn(m['q']), m['k'] or '')
         label = label or (m['lbl'] or '')
         a = agg.setdefault(k, {'institute': m['i'], 'course': course, 'quota': _qn(m['q']), 'category': m['k'] or '',
@@ -798,7 +821,7 @@ def _next_list_rows(conn, auth, year, rnd_no):
     return list(agg.values()), seats, label
 
 
-def _leftover_rows(conn, auth, year, rd):
+def _leftover_rows(conn, auth, year, rd, dnb=False):
     """Every seat type with seats still left after this round (no filters) → (rows, seats, taken).
     Round 1: the authority's current full seat matrix minus every seat allotted so far.
     Round 2+ (2026-11-17): THAT round's own seat list (the vacancy list published for the round, stored as a
@@ -818,9 +841,11 @@ def _leftover_rows(conn, auth, year, rd):
     # Round 1 too, except where the seat-line match is near complete (2026-11-26 audit: MCC 99%; states 33–78% because
     # results print the candidate's category / another quota spelling than the matrix, e.g. Goa showed 29 "left" with
     # all 72 seats filled). Totals per round come from the seat-matrix round summary (counts, no matching).
-    nxt = _next_list_rows(conn, auth, year, rnd_no)
+    nxt = _next_list_rows(conn, auth, year, rnd_no, dnb)
     if nxt:                                   # the authority's official next-round vacant list (2026-11-30)
         return nxt[0], nxt[1], defaultdict(int)
+    if dnb:                                   # DNB: only the official list, never a calculation (2026-12-02)
+        return [], seats, defaultdict(int)
     if later or auth not in LEFTOVER_OK:
         return [], seats, defaultdict(int)
     meta = {}
@@ -951,7 +976,7 @@ def api_results_facets():
             out.update(_facet_rows(rows, sel))
             out['matched'] = sum(1 for r in rows if all(r.get(d) == v for d, v in sel.items()))
         else:                                                   # leftover
-            rows, _seats, _taken = _leftover_rows(conn, auth, year, rd)
+            rows, _seats, _taken = _leftover_rows(conn, auth, year, rd, _s(a.get('program')).lower() == 'dnb')
             q = NM.norm(_s(a.get('q')))
             if q:
                 rows = [r for r in rows if all(w in NM.norm(r['institute']) for w in q.split())]
@@ -1483,7 +1508,9 @@ def api_results_leftover():
     """GET /api/pg/results/leftover?authority=&round=&q=&course=&quota=&category=&state=&college_type=
     → round 1: seats in the authority's current seat matrix minus seats allotted up to this round;
     round 2+: that round's seat list (vacancy list incl. added seats; rows carry added_seats) minus seats allotted
-    IN that round (seat_basis, seat_list)."""
+    IN that round (seat_basis, seat_list).
+    &program=dnb → DNB seats left = the DNB lines of the authority's official next-round vacant list, hospital +
+    course as printed; no list published yet → no rows (seat_list False). (2026 DNB Closing Ranks, 2026-12-02)"""
     if not _auth():
         return jsonify({'ok': False, 'error': 'unauthorized'}), 401
     _ensure()
@@ -1494,10 +1521,12 @@ def api_results_leftover():
         rd = _pick_round(conn, auth, year, _s(a.get('round')))
         if not rd:
             return jsonify({'ok': True, 'round': None, 'rows': []})
-        allrows, seats, taken = _leftover_rows(conn, auth, year, rd)
+        dnb = _s(a.get('program')).lower() == 'dnb'
+        allrows, seats, taken = _leftover_rows(conn, auth, year, rd, dnb)
         f = {k: _s(a.get(k)) for k in ('course', 'quota', 'category', 'state', 'college_type')}
         q = NM.norm(_s(a.get('q')))
-        _clean_names(conn, allrows)                # before the search: the clean name is searchable too (2026-11-30)
+        if not dnb:                                # DNB hospitals stay exactly as printed
+            _clean_names(conn, allrows)            # before the search: the clean name is searchable too (2026-11-30)
         rows = []
         for row in allrows:
             if any(f[x] and row[x] != f[x] for x in f):
@@ -1514,6 +1543,7 @@ def api_results_leftover():
         nxt_round = next((r.get('from_round') for r in allrows if r.get('from_round')), None)
         if nxt_round:      # official next-round vacant list (founder 2026-11-30)
             return jsonify({'ok': True, 'authority': auth, 'round': rd, 'seats_in_matrix': sum(seats.values()),
+                            'program': 'dnb' if dnb else 'mdms',
                             'seat_basis': 'next_round_list', 'next_round': nxt_round, 'seat_list': True,
                             'seats_allotted': None, 'seats_left': sum(r['left'] for r in rows),
                             'seats_added': sum(r.get('added_seats') or 0 for r in rows),
@@ -1523,6 +1553,13 @@ def api_results_leftover():
                             'note': (f"Seats left after {rd['round']} = the authority's official Round {nxt_round} vacant "
                                      f"seat list (same as Seat Matrix → Round {nxt_round}). Seats newly added for Round "
                                      f"{nxt_round} are marked 'new'.")})
+        if dnb:
+            return jsonify({'ok': True, 'authority': auth, 'round': rd, 'program': 'dnb', 'seats_in_matrix': 0,
+                            'seat_basis': 'next_round_list', 'next_round': None, 'seat_list': False,
+                            'seats_allotted': None, 'seats_left': 0, 'seats_added': 0, 'rows': [],
+                            'total_matched': 0, 'page': 1, 'total_pages': 0, 'hidden': False,
+                            'note': (f"DNB seats left after {rd['round']} appear when the authority publishes the next "
+                                     "round's official vacant seat list.")})
         return jsonify({'ok': True, 'authority': auth, 'round': rd, 'seats_in_matrix': sum(seats.values()),
                         # Round 2+: the seats come from that round's own seat list (vacancy list incl. added seats)
                         'seat_basis': 'round_seat_list' if later else 'seat_matrix', 'seat_list': bool(seats),
