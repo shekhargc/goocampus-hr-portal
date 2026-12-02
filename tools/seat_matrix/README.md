@@ -466,3 +466,23 @@ KNRUHS CQ "Vacancies for second phase of counselling" (23.11.2026, inbox 1947): 
 SPCAT PHO + 24 category columns). Body "Telangana — Round 2 — State Counselling" (vacancy), 741 seats / 44 colleges,
 bridge built like Round 1 (571/571 shared lines identical). College code AIMD (20 seats) is unknown (not in the Phase-1
 allotment, Round 1 matrix or 2025 cut-offs) → HELD OUT until its name is confirmed; add it to HOLD→COLLEGES then re-run.
+
+## Uttar Pradesh Round 2 (`uttar_pradesh.py --round 2`) — 2026-12-02
+Same reader with `--round 2`: the Round 2 prints ("… Round-2", approved 20 Nov 2026) → body "Uttar Pradesh — Round 2 — State
+Counselling" (round_no 2, list_type vacancy). 3,089 MD/MS/Diploma (Govt 727 + Private 2,362) + 117 DNB/Post-MBBS diploma =
+3,206 seats, 1,373 lines, 107 colleges; every printed total checked. 9 colleges first seen in Round 2 (`_NEW_COLLEGES_R2`,
+named as the UP Round 2 results rows; 6 still wait in Name Matching); MD Palliative Medicine added; a page whose table finder
+adds empty spacer columns (p46) is read by the column-heading row. new_in_round = college+course+quota not in Round 1 (271).
+
+## Bihar (`bihar.py`, `bihar_round2.py`) — 2026-12-02
+`bihar.py <REV_PGMAC26_SM_R1.pdf> <cutoffs2025.json> <out.json>` → body "Bihar — State Counselling" (authority `bceceb`):
+BCECEB revised Round 1 matrix, 5 statements — govt degree 386 (category + F_ female columns → '<CAT>-OPEN|FEMALE'), govt
+diploma 10 (open + remote lists merged), in-service Post-MBBS DNB 41 + NBEMS Post-MBBS diploma 63 (DNB Quota, hospital as
+printed), private 648 (UR / Muslim or Sikh minority / NRI). 1,148 seats, 58 colleges; DQ (disabled quota) is inside the totals.
+`bihar_round2.py <PGMAC26_SM_R2.pdf> <cutoffs2025.json> <out.json>` → body "Bihar — Round 2 — State Counselling" (vacancy):
+"Vacant Seat Position for Round-2 Counselling", 647 seats (incl. 13 DQ), 46 colleges. Names follow tools/results/bihar.py.
+
+## Arunachal Pradesh — 2026-12-02 (no reader; 1 scanned page transcribed)
+Body "Arunachal Pradesh — State Counselling": DMETR advertisement 16.10.2026, TRIHMS 13 seats (11 MD/MS State Quota, 200-point
+roster so no category split; Post-MBBS DNB Emergency Medicine 1 + Diploma Ophthalmology 1, in-service). The 27 Nov Round 2
+notice counts FLOAT seats as vacant (virtual vacancy) → not loaded (founder rule: clear vacancy lists only).

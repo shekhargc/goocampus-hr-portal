@@ -15,6 +15,9 @@ sys.path.insert(0, os.path.dirname(__file__))
 from common import clean, load_cuts, build, report, college_code
 
 MDMS, DNB, CUTS, OUT = sys.argv[1:5]
+# --round 2 (2026-12-02): the Round 2 prints ("… Round-2", approved 20 Nov) have the same layout; stored as the separate
+# vacancy body "Uttar Pradesh — Round 2 — State Counselling" (README Rounds rule) — the reader only changes the heading check.
+ROUND = sys.argv[sys.argv.index('--round') + 1] if '--round' in sys.argv else '1'
 
 COLLEGES = {  # MD/MS PDF college header (name part) → standard institute name (exact 2025 cut-off name)
     'AUTONOMOUS MEDICAL COLLEGE, AYODHYA': 'Autonomous State Medical College, Ayodhya',
@@ -88,6 +91,21 @@ COLLEGES = {  # MD/MS PDF college header (name part) → standard institute name
     'UNITED MEDICAL COLLEGE, PRAYAGRAJ': 'United Institute of Medical Science, Prayagraj',
     'VARUNARJUN MEDICAL COLLEGE, SHAHAJANPUR': 'Varun Arjun Medical College, Shahjahanpur',
     'VENKATESHWARA MEDICAL COLLEGE, AMROHA': 'Venkateshwara Institute of Medical Sciences, Gajraula'}
+# Colleges first seen in the Round 2 prints (20 Nov 2026) — no 2025 cut-off. Same names as the UP Round 2 RESULTS rows:
+# the College Database name where the name memory linked it, else exactly as printed (6 wait in Name Matching).
+_NEW_COLLEGES_R2 = {
+    'DR. B.S. KUSHWAH MEDICAL COLLEGE, KANPUR': 'Dr. B.S. Kushwah Institute of Medical Sciences, Kanpur',
+    'KMC MEDICAL COLLEGE & HOSPITAL, MAHARAJGANJ, UTTAR PRADESH': 'KMC Medical College & Hospital, Maharajganj',
+    'SHRI SIDDHI VINAYAK MEDICAL COLLEGE & HOSPITAL SAMBHAL (UP) 244302': 'Shri Siddhi Vinayak Medical College and Hospital, Sambhal',
+    'AJAY SANGAAL INSTITUTE OF MEDICAL SCIENCES AND AYUSHMAN HOSPITAL SHAMLI (UP)': 'AJAY SANGAAL INSTITUTE OF MEDICAL SCIENCES AND AYUSHMAN HOSPITAL SHAMLI (UP)',
+    'AUTONOMOUS MEDICAL COLLEGE, BULANDSAHAR': 'AUTONOMOUS MEDICAL COLLEGE, BULANDSAHAR',
+    'AUTONOMOUS MEDICAL COLLEGE, CHANDAULI': 'AUTONOMOUS MEDICAL COLLEGE, CHANDAULI',
+    'AUTONOMOUS MEDICAL COLLEGE, PILIBHIT': 'AUTONOMOUS MEDICAL COLLEGE, PILIBHIT',
+    'AUTONOMOUS MEDICAL COLLEGE, SULTANPUR': 'AUTONOMOUS MEDICAL COLLEGE, SULTANPUR',
+    'KSSS CANCER INSTITUTE, LUCKNOW': 'KSSS CANCER INSTITUTE, LUCKNOW',
+}
+COLLEGES.update(_NEW_COLLEGES_R2)
+
 HOSPITALS = {  # DNB / Post-MBBS Diploma PDF header → 2025 cut-off name where the college is there, else a new standard name
     'AUTONOMOUS STATE MEDICAL COLLEGE, ETAH': 'Autonomous State Medical College, Etah',
     'AUTONOMOUS STATE MEDICAL COLLEGE, HARDOI': 'Autonomous State Medical College, Hardoi, Uttar Pradesh',
@@ -155,6 +173,7 @@ COURSES = {  # PDF course code → (the PDF's own wording, approved course name,
     'SKI': ('MD DERMATOLOGY', 'MD - Dermatology', 'mdms'), 'EGM': ('MD EMERGENCY MEDICINE', 'MD - Emergency Medicine', 'mdms'),
     'MDM': ('MD FORENSIC MEDICINE', 'MD - Forensic Medicine', 'mdms'), 'MDI': ('MD GENERAL MEDICINE', 'MD - General Medicine', 'mdms'),
     'MHA': ('MD HOSPITAL ADMINISTRATION', 'MD - Hospital Administration', 'mdms'),
+    'MPM': ('MD PALLIATIVE MEDICINE', 'MD - Palliative Medicine', 'mdms'),          # first in the Round 2 print
     'IBT': ('MD IMMUNOHAEMATOLOGY & BLOOD TRANSFUISION', 'MD - Transfusion Medicine / Immuno-Haematology and Blood Transfusion', 'mdms'),
     'LMN': ('MD LAB MEDICINE', 'MD - Laboratory Medicine', 'mdms'), 'MIC': ('MD MICROBIOLOGY', 'MD - Microbiology', 'mdms'),
     'MNM': ('MD NUCLEAR MEDICINE', 'MD - Nuclear Medicine', 'mdms'), 'PAE': ('MD PAEDIATRICS', 'MD - Paediatrics', 'mdms'),
@@ -217,7 +236,24 @@ def grids(page):
             return None
         x0, y0, x1, y1 = b
         return ' '.join(w[4] for w in words if x0 <= (w[0] + w[2]) / 2 <= x1 and y0 <= (w[1] + w[3]) / 2 <= y1)
-    return [[[text(c) for c in r.cells] for r in t.rows] for t in page.find_tables().tables]
+    out = []
+    for t in page.find_tables().tables:
+        g = [[text(c) for c in r.cells] for r in t.rows]
+        # Round 2 print p46 (2026-12-02): the table finder adds two spacer columns (empty in the column-heading row and
+        # every course row); keep the heading row's columns. A college header row split over cells is joined first.
+        hd = next((r for r in g if clean(r[0]) == 'Course Name & Code'), None)
+        if hd is not None and sum(1 for c in hd if clean(c)) < len(hd):
+            keep = [i for i, c in enumerate(hd) if clean(c)]
+            g2 = []
+            for r in g:
+                if re.match(r'^\d+\.\s', clean(r[0])):
+                    r = [' '.join(clean(c) for c in r if clean(c))] + [''] * (len(r) - 1)
+                elif any(clean(r[i]) for i in range(len(r)) if i not in keep):
+                    raise SystemExit(f'unexpected text in a spacer column: {[clean(c) for c in r]}')
+                g2.append([r[i] for i in keep])
+            g = g2
+        out.append(g)
+    return out
 
 
 def val(s, where):
@@ -234,7 +270,7 @@ def parse(path, groups, names, label, title):
     width = 1 + 3 * len(groups)
     doc = fitz.open(path)
     first = clean(doc[0].get_text())
-    if title not in first or 'Round-1' not in first:
+    if title not in first or f'Round-{ROUND}' not in first:
         raise SystemExit(f'{label}: page 1 heading changed')
     colleges, summary, cur = [], {}, None
     for p in range(len(doc)):
@@ -339,14 +375,15 @@ md_colleges, md_sum = parse(MDMS, MD_GROUPS, COLLEGES, 'mdms', 'UP NEET PG COUNS
 dnb_colleges, dnb_sum = parse(DNB, DNB_GROUPS, HOSPITALS, 'dnb', 'UP NEET PG COUNSELING FOR DNB-2026')
 md_rows = check_and_rows(md_colleges, md_sum, MD_GROUPS, COLLEGES, 'mdms', checks)
 dnb_rows = check_and_rows(dnb_colleges, dnb_sum, DNB_GROUPS, HOSPITALS, 'dnb', checks)
-if set(COLLEGES) - {c['raw'] for c in md_colleges} or set(HOSPITALS) - {c['raw'] for c in dnb_colleges}:
+if ROUND == '1' and (set(COLLEGES) - {c['raw'] for c in md_colleges} or set(HOSPITALS) - {c['raw'] for c in dnb_colleges}):
     raise SystemExit('mapping table has colleges the PDFs no longer list: '
                      f'{sorted(set(COLLEGES) - {c["raw"] for c in md_colleges}) + sorted(set(HOSPITALS) - {c["raw"] for c in dnb_colleges})}')
 
 cuts = load_cuts(CUTS, 'Uttar Pradesh')
 known = {c['institute'] for c in cuts}
+NEW_2026 = set(_NEW_COLLEGES_R2.values())
 for raw, name in COLLEGES.items():   # every MD/MS college is a 2025 college (the DNB list also has new hospitals)
-    if name not in known:
+    if name not in known and name not in NEW_2026:      # … except the colleges new in the Round 2 print
         raise SystemExit(f'MD/MS college {raw!r} → {name!r} is not a 2025 UP cut-off institute')
 CODE_FIX = {  # the shared 40-character cut gives these two the same code, so they get a hand-made one
     'Autonomous State Medical College Society, Fatehpur': 'UP-AUTONOMOUS-STATE-MEDICAL-COLLEGE-SOCIETY-FATEHPUR',
