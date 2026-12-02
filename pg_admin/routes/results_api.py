@@ -789,7 +789,7 @@ def _next_list_rows(conn, auth, year, rnd_no, dnb=False):
                     "SELECT course_raw AS cr, course AS c, COUNT(*) AS n FROM pg_results WHERE authority_code=? "
                     "AND academic_year=? AND COALESCE(section,'')='dnb' AND COALESCE(course,'')<>'' "
                     "AND COALESCE(course_raw,'')<>'' GROUP BY 1,2 ORDER BY 3 DESC", [auth, year]).fetchall():
-                dmap.setdefault(NM.norm(r['cr']), r['c'])
+                dmap.setdefault(NM.norm(r['cr']).replace(' ', ''), r['c'])   # spaces off: PDFs split words
     except Exception as e:
         conn.rollback()
         logging.warning("_next_list_rows: %s", e)
@@ -798,8 +798,9 @@ def _next_list_rows(conn, auth, year, rnd_no, dnb=False):
     def _dnb_course(rc):
         t = rc = rc or ''
         for _ in range(3):      # drop trailing codes one at a time: '… (ENT) (DENT)' → '… (ENT)' → '…'
-            if dmap.get(NM.norm(t)):
-                return dmap[NM.norm(t)]
+            hit = dmap.get(NM.norm(t).replace(' ', ''))
+            if hit:
+                return hit
             t = re.sub(r'\s*\([^()]*\)\s*$', '', t)
         return rc
     total, new = sum(int(m['s'] or 0) for m in found), sum(int(m['n'] or 0) for m in found)
