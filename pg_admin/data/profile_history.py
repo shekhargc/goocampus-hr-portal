@@ -31,8 +31,17 @@ def label(field):
     return LABELS.get(field, (field or '').replace('_', ' ').capitalize())
 
 
+def is_doctor(src):
+    """Changes the doctor made themselves (Edit Profile, rank confirmation / one-time correction, My Allotments)."""
+    return (src or '').startswith('goocampus.in') or src == 'my_allotments'
+
+
 def source_label(src):
-    return SOURCES.get(src or '', src or '')
+    if src in SOURCES:
+        return SOURCES[src]
+    if (src or '').startswith('goocampus.in'):           # 'goocampus.in (rank confirmation)' etc.
+        return 'Doctor ' + src.replace('goocampus.in', '').strip() if src != 'goocampus.in' else SOURCES['goocampus.in']
+    return src or ''
 
 
 def _txt(v):

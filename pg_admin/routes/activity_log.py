@@ -70,10 +70,11 @@ def _query(conn, args, limit):
         conds.append("x.kind = ?"); params.append(kind)
     if win in _WIN_SQL:
         conds.append(_WIN_SQL[win])
+    _doc = "(LEFT(x.src, 12) = 'goocampus.in' OR x.src = 'my_allotments')"   # doctor's own (see PH.is_doctor)
     if by == 'doctor':
-        conds.append("x.kind = 'change' AND x.src IN ('goocampus.in', 'my_allotments')")
+        conds.append(f"x.kind = 'change' AND {_doc}")
     elif by == 'team':
-        conds.append("x.kind = 'change' AND x.src NOT IN ('goocampus.in', 'my_allotments')")
+        conds.append(f"x.kind = 'change' AND NOT {_doc}")
     if qual in ua._QUAL_LABELS:
         conds.append(nq.qual_sql(conn)[qual])
     elif qual == 'nq_or_none':          # the email audience: not qualified OR no score and no rank
