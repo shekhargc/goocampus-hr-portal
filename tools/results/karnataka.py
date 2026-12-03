@@ -42,7 +42,8 @@ SHEET = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pg
 
 HEAD = ['SL.NO', 'All India Rank', 'Course Code', 'Name of the College Allotted.', 'Course Name', 'Allotted Category',
         'Course fees', 'Status']
-TITLE = re.compile(r'PG NEET -2026 MEDICAL \(MD/MS\) (?:(PROVISIONAL) ROUND|(\d+)(?:st|nd|rd|th) ROUND (FINAL)) SEAT ALLOTMENT')
+TITLE = re.compile(r'PG NEET -2026 MEDICAL \(MD/MS\) (INSERVICE )?(?:(PROVISIONAL) ROUND|(\d+)(?:st|nd|rd|th) ROUND '
+                   r'(PROVISIONAL|FINAL)) SEAT ALLOTMENT')
 COLLEGES = {  # KEA college code → (name exactly as printed, standard name = 2025 KEA cut-off / 2026 seat-matrix name)
     'M01': ('Bangalore Medical College and Research Institute, Bangalore', 'Bangalore Medical College and Research Institute, Bangalore'),
     'M02': ('Mysore Medical College and Research Instt. (Prev.name Government Medical College), Mysore', 'Mysore Medical College and Research Institute, Mysore'),
@@ -108,7 +109,10 @@ COLLEGES = {  # KEA college code → (name exactly as printed, standard name = 2
     'M68': ('Haveri Institute of Medical Sciences, Haveri', 'Haveri Institute of Medical Sciences, Haveri'),
     'M69': ('Siddaganga Medical College and Research Institute, Tumakuru', 'Siddaganga Medical College and Research Institute, Tumakuru'),
     'M70': ('Sri Chamundeshwari Medical College Hospital & Research Institute', 'Sri Chamundeshwari Medical College Hospital & Research Institute, Channapatna'),
-    'M71': ('Sri Madhusudan Sai Institute of Medical Sciences & Research, Chikballapur', 'Sri Madhusudan Sai Institute of Medical Sciences and Research, Chikkaballapura')}
+    'M71': ('Sri Madhusudan Sai Institute of Medical Sciences & Research, Chikballapur', 'Sri Madhusudan Sai Institute of Medical Sciences and Research, Chikkaballapura'),
+    'M76': ('BGS Medical College and Hospital, Nagaruru, Bangalore', 'BGS Medical College & Hospital, Nagaruru'),
+    'M77': ('PES University Institute Of Medical Sciences and Research, Bangalore', 'PES University Institute of Medical Sciences and Research, Bangalore'),
+    'M79': ('S R Patil Medical College and Hospital District Bagalkot', 'S R Patil Medical College, Bagalkot')}  # M76-M79 copied from karnataka_r2.py 2026-12-03
 COURSES = {  # KEA course code → (name exactly as printed, approved course name, section)
     'A1': ('M.D. Anatomy', 'MD/MS - Anatomy', 'mdms'), 'A2': ('M.D. Physiology', 'MD - Physiology', 'mdms'),
     'A3': ('M.D. Biochemistry', 'MD - Biochemistry', 'mdms'), 'B1': ('M.D. Pharmacology', 'MD - Pharmacology', 'mdms'),
@@ -130,7 +134,9 @@ COURSES = {  # KEA course code → (name exactly as printed, approved course nam
     'DA': ('M.D. Sports Medicine', 'MD - Sports Medicine', 'mdms'), 'H1': ('M.D Geritrics', 'MD - Geriatrics', 'mdms'),
     'E1': ('Diploma in Clinical Pathology', 'Diploma in Pathology', 'diploma'),
     'E4': ('Diploma in Public Health', 'Diploma in Public Health', 'diploma'),
-    'F4': ('Diploma in TB and Chest Diseases', 'Diploma in Respiratory Medicine', 'diploma')}
+    'F4': ('Diploma in TB and Chest Diseases', 'Diploma in Respiratory Medicine', 'diploma'),
+    'H2': ('Palliative Medicine', 'MD - Palliative Medicine', 'mdms'), 'H3': ('M.D. Laboratory Medicine', 'MD - Laboratory Medicine', 'mdms'),
+    'H4': ('M.D. Nuclear Medicine', 'MD - Nuclear Medicine', 'mdms')}  # H2-H4 copied from karnataka_r2.py 2026-12-03
 GOV_ROOT = {'GM': ('GM', 'GM'), '1': ('1', 'CAT1'), '2A': ('2A', '2A'), '2B': ('2B', '2B'), '3A': ('3A', '3A'),
             '3B': ('3B', '3B'), 'ST': ('ST', 'ST'),        # KEA root → (2025 cut-off root, seat-matrix category)
             'S1': ('SC-A', 'SC-A'), 'S2': ('SC-B', 'SC-B'), 'S3': ('SC-C', 'SC-C'), 'S4': ('SC-C (20%)', 'SC-C (20%)')}
@@ -141,8 +147,15 @@ SEAT_TYPE = {'G': 'Government seat', 'P': 'Private seat', 'Q': 'Management seat'
 clean = lambda s: re.sub(r'\s+', ' ', (s or '').replace('\n', ' ')).strip()
 
 
-def seat(stype, cat):
-    """→ (quota, allotted_category in 2025 spelling, seat-matrix quota, seat-matrix category, region)."""
+def seat(stype, cat, insvc=False):
+    """→ (quota, allotted_category in 2025 spelling, seat-matrix quota, seat-matrix category, region).
+    In-service list (2026-12-03): only G seats, quota = the seat matrix's 'In-service Quota' (no 2025 KEA in-service
+    cut-offs exist), categories coded exactly like the government seats."""
+    if insvc:
+        if stype != 'G':
+            raise SystemExit(f'in-service list: seat type {stype!r} (only G expected)')
+        _q, code, _sq, smc, region = seat(stype, cat)
+        return 'In-service Quota', code, 'In-service Quota', smc, region
     if stype == 'G':
         m = re.fullmatch(r'(P?)(GM|1|2A|2B|3A|3B|ST|S1|S2|S3|S4)([GH]?)', cat)
         if not m or m.group(3) not in (('', 'H') if m.group(2) == 'GM' else ('G', 'H')):
@@ -188,12 +201,15 @@ if len(dates) != 1:
     raise SystemExit(f'more than one PUBLISHED ON date: {dates}')
 if len(titles) != 1:
     raise SystemExit(f'more than one page title: {titles}')
-prov, round_no, fin = titles.pop()
-list_status = 'final' if fin else 'provisional'   # (not `status`: the row loop reads a Status column)
+insvc, prov, round_no, word = titles.pop()
+insvc = bool(insvc)               # "… (MD/MS) INSERVICE 1st ROUND PROVISIONAL …" (2026-12-03) → its own round
+list_status = 'final' if word == 'FINAL' else 'provisional'   # (not `status`: the row loop reads a Status column)
+if insvc and not round_no:
+    raise SystemExit('in-service list without a round number')
 if opt.get('--status', list_status) != list_status:
     raise SystemExit(f'--status {opt["--status"]} but the list says {list_status}')
-if round_no and opt['--round'] != f'Round {round_no}':
-    raise SystemExit(f'--round {opt["--round"]!r} but the list says round {round_no}')
+if round_no and opt['--round'] != f'Round {round_no}' + (' (In-service)' if insvc else ''):
+    raise SystemExit(f'--round {opt["--round"]!r} but the list says round {round_no}' + (' (in-service)' if insvc else ''))
 dd, mm, yyyy = dates.pop()
 published = f'{yyyy}-{mm}-{dd}'
 
@@ -215,7 +231,7 @@ for n, c in enumerate(lines, 1):
         raise SystemExit(f'SL.NO {sl}: college {ccode} {inst_raw!r} not known')
     if crs not in COURSES or COURSES[crs][0] != course_raw:
         raise SystemExit(f'SL.NO {sl}: course {crs} {course_raw!r} not known')
-    quota, cat, sm_q, sm_c, region = seat(stype, cat_raw)
+    quota, cat, sm_q, sm_c, region = seat(stype, cat_raw, insvc)
     _, course, section = COURSES[crs]
     rows.append({'sno': n, 'rank': int(air), 'rank_ai': int(air), 'quota_raw': SEAT_TYPE[stype], 'quota': quota,
                  'institute_raw': inst_raw, 'institute': COLLEGES[ccode][1], 'course_raw': course_raw, 'course': course,
@@ -258,7 +274,10 @@ out = {'authority_code': 'kea', 'round': opt['--round'], 'round_order': int(opt[
                  'PwD); KEA\'s new S1–S4 codes = SC-A, SC-B, SC-C, SC-C (20%) (stored SC-AG … , SC-C (20%)G). The list '
                  'prints no names or roll numbers and no in-service / DNB lines; course fees are printed but not '
                  'stored.' + (' Objections to keauthority-ka@nic.in before 10 AM, 06-11-2026.' if list_status == 'provisional' and
-                              published == '2026-11-05' else '')),
+                              published == '2026-11-05' else '')
+                 + (' IN-SERVICE list (MD/MS INSERVICE): stored as its own round so the regular rounds are untouched; '
+                    'quota = In-service Quota (seat-matrix spelling; KEA published no 2025 in-service cut-offs), '
+                    'government seat categories.' if insvc else '')),
        'rows': rows, 'checks': checks}
 json.dump(out, open(OUT, 'w'), ensure_ascii=False)
 print(out['title'], '|', out['status'], out['published_on'])
