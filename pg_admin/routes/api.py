@@ -1326,7 +1326,6 @@ PG_PROFILE_BLUEPRINT = [
     {'key': 'neet_pg_score',     'label': 'NEET-PG Score',             'type': 'number', 'editable': True},
     {'key': 'neet_pg_rank',      'label': 'NEET-PG Rank (All India)',  'type': 'number', 'editable': True},
     {'key': 'home_state_rank',   'label': 'Home-State Merit Rank',     'type': 'number', 'editable': True},
-    {'key': 'target_speciality', 'label': 'Target Speciality',         'type': 'text',   'editable': True},
     {'key': 'college',           'label': 'MBBS College',              'type': 'text',   'editable': True},
     # standardised profile (founder 2026-11-19): the MBBS college picked from the College Database
     # (/api/pg/college-lookup?mbbs=1 → id); saving it also fills 'college' with the database name
@@ -1338,6 +1337,11 @@ PG_PROFILE_BLUEPRINT = [
     {'key': 'mobile',            'label': 'Mobile',                    'type': 'tel',    'editable': False},
     {'key': 'photo_url',         'label': 'Profile Photo',             'type': 'image',  'editable': True},
 ]
+# Speciality interest (founder 2026-12-03): priority 1-3 = a speciality from the standard list ('select', options) +
+# the fees per year the doctor will pay for it — one section, optional. Replaces the free-text 'Target Speciality';
+# target_speciality is kept filled ("Spec 1, Spec 2, Spec 3") for the Desk / choice-list PDF / other readers.
+from pg_admin.data import speciality_interest as _SI
+PG_PROFILE_BLUEPRINT += _SI.blueprint()
 _PG_INT_FIELDS = {'neet_pg_rank', 'neet_pg_score', 'home_state_rank', 'mbbs_college_id'}
 _PG_BOOL_FIELDS = {'internship_done'}          # nullable: blank = not answered yet
 _PROFILE_COLS_READY = {'done': False}
@@ -1355,6 +1359,7 @@ def _ensure_profile_cols(conn):
         _PROFILE_COLS_READY['done'] = True
     except Exception:
         conn.rollback()
+    _SI.ensure_cols(conn)
 # Once the doctor has CONFIRMED rank / score / home-state rank (My Allotments), Edit Profile shows them read-only:
 # further changes go through the one-time correction (/api/pg/my/rank-confirm) or the team. (founder 2026-10-26)
 _RANK_LOCKED = ('neet_pg_rank', 'neet_pg_score', 'home_state_rank')
@@ -1568,7 +1573,11 @@ def api_pg_profile():
             if k == 'state' and (row.get('state') or '').strip():
                 continue
             val = data.get(k)
-            if k in _PG_INT_FIELDS:
+            if k in _SI.SPEC_KEYS:
+                val = _SI.clean_spec(val)          # only a value from the list (else cleared)
+            elif k in _SI.FEE_KEYS:
+                val = _SI.clean_fee(val)
+            elif k in _PG_INT_FIELDS:
                 s = str(val).strip() if val is not None else ''
                 try:
                     val = int(s) if s != '' else None
@@ -1587,6 +1596,11 @@ def api_pg_profile():
                 val = (str(val).strip() if val is not None else '')
             sets.append(f"{k} = ?")
             params.append(val)
+        if any(k in data for k in _SI.SPEC_KEYS):     # keep the old free-text field in step
+            merged = {k: (_SI.clean_spec(data.get(k)) if k in data else (row.get(k) or '')) for k in _SI.SPEC_KEYS}
+            if any(merged.values()) or (row.get('target_speciality') or '').strip() == _SI.joined(
+                    {k: row.get(k) or '' for k in _SI.SPEC_KEYS}):
+                sets.append("target_speciality = ?"); params.append(_SI.joined(merged))
         if not sets:
             _miss = profile_missing(row)
             return jsonify({'ok': True, 'updated': 0, 'profile_complete': profile_complete_for(row, _miss), 'missing': _miss,

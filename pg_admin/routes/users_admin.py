@@ -68,6 +68,11 @@ def _require_users_section(action='view'):
     return None
 
 
+def _si_options():
+    from pg_admin.data import speciality_interest as _SI
+    return _SI.OPTIONS
+
+
 def _int_or_none(raw):
     raw = (str(raw) if raw is not None else '').strip()
     if raw == '':
@@ -292,6 +297,8 @@ def users_admin():
 
         if request.args.get('export') == 'allotted':      # founder 2026-11-20: Excel of the filtered list's seats
             return _export_allotted(conn, base, where, params)
+        if request.args.get('export') == 'list':          # founder 2026-12-03: Excel of exactly what the filter shows
+            return _export_list(conn, base, where, params)
 
         row = conn.execute(f"SELECT COUNT(*) AS n {base}{where}", tuple(params)).fetchone()
         total = int((row or {}).get('n') or 0)
@@ -449,6 +456,102 @@ def users_admin():
                            qualify_score=NEET_QUALIFY_SCORE, qual_cut=qual_cut,
                            page=page, total_pages=total_pages, page_offset=(page - 1) * _PER_PAGE,
                            active_section='goocampus_in')
+
+
+def _export_list(conn, base, where, params):
+    """Excel of EVERY doctor in the current filter / search (all pages, same order as the list: newest first) —
+    profile, NEET details, speciality interest, follow-up status and latest seat. Built on request only.
+    (founder 2026-12-03: "whatever filter I do, that Excel I should be able to download")"""
+    import io
+    from flask import send_file
+    from openpyxl import Workbook
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from core.helpers import format_dr_name
+    from pg_admin.data import speciality_interest as _SI
+    _SI.ensure_cols(conn)
+    docs = [dict(r) for r in conn.execute(
+        f"SELECT u.*, sub.plan_name, sub.expires_at AS plan_expires_at, ({_category_case('u')}) AS client_category "
+        f"{base}{where} ORDER BY u.id DESC", tuple(params)).fetchall()]
+
+    def m10(v):
+        d = ''.join(ch for ch in (v or '') if ch.isdigit())
+        return d[-10:] if len(d) >= 10 else ''
+    want = {m10(d.get('mobile')) for d in docs if not (d.get('name') or '').strip() and m10(d.get('mobile'))}
+    if want:                                  # blank names: the counselling-form lead's name, as the list shows it
+        try:
+            ph = ','.join(['?'] * len(want))
+            names = {r['m10']: r['lead_name'] for r in conn.execute(
+                f"SELECT RIGHT(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10) AS m10, MAX(lead_name) AS lead_name "
+                f"FROM sales_leads WHERE COALESCE(lead_name,'') <> '' AND "
+                f"RIGHT(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10) IN ({ph}) GROUP BY 1", tuple(want)).fetchall()}
+            for d in docs:
+                if not (d.get('name') or '').strip():
+                    d['name'] = names.get(m10(d.get('mobile')), '')
+        except Exception:
+            conn.rollback()
+    try:
+        from pg_admin import followups as _fu
+        sts = _fu.statuses_for(conn, docs) if docs else []
+    except Exception:
+        conn.rollback(); sts = []
+    try:
+        from pg_admin import allotments as _al
+        alls = _al.for_users(conn, docs, include_not_me=False) if docs else {}
+    except Exception:
+        conn.rollback(); alls, _al = {}, None
+
+    def clean(v):
+        return ILLEGAL_CHARACTERS_RE.sub('', v) if isinstance(v, str) else v
+
+    def ist(dt):
+        try:
+            return (dt + timedelta(hours=5, minutes=30)).strftime('%d-%b-%Y %H:%M') if dt else ''
+        except Exception:
+            return str(dt or '')
+
+    head = ['S.No', 'Doctor', 'Mobile', 'Email', 'Type', 'Plan', 'Home state', 'City', 'NEET-PG year', 'Score',
+            'NEET-PG AIR', 'Home-state rank', 'MBBS college', 'MBBS year',
+            'Speciality 1', 'Fees/yr 1 (₹)', 'Speciality 2', 'Fees/yr 2 (₹)', 'Speciality 3', 'Fees/yr 3 (₹)',
+            'Target speciality (typed)', 'Follow-up status', 'Latest seat', 'Registered (IST)', 'Blocked']
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Doctors'
+    ws.append(head)
+    bold, fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1E3A5F')
+    for c in ws[1]:
+        c.font, c.fill = bold, fill
+    ws.freeze_panes = 'C2'
+    for i, d in enumerate(docs):
+        seat = ''
+        if _al and alls.get(d['id']):
+            a = _al.latest(alls[d['id']])
+            seat = (f"{'MCC' if a['authority_code'] == 'mcc' else a['authority_name']} {a['round']}: "
+                    f"{a['course']} — {a['college']} ({a['quota']} · {a['allotted_category']})")
+        ws.append([clean(x) for x in [
+            i + 1, format_dr_name(d.get('name')) if (d.get('name') or '').strip() else '', d.get('mobile') or '',
+            d.get('email') or '', _CATEGORY_LABELS.get(d.get('client_category'), d.get('client_category') or ''),
+            d.get('plan_name') or 'Free', d.get('state') or '', d.get('city') or '', d.get('neet_pg_year') or '',
+            d.get('neet_pg_score') or '', d.get('neet_pg_rank') or '', d.get('home_state_rank') or '',
+            d.get('college') or '', d.get('mbbs_year') or '',
+            d.get('target_spec_1') or '', d.get('target_fee_1') or '', d.get('target_spec_2') or '',
+            d.get('target_fee_2') or '', d.get('target_spec_3') or '', d.get('target_fee_3') or '',
+            d.get('target_speciality') or '', sts[i] if i < len(sts) else '', seat, ist(d.get('created_at')),
+            'Yes' if d.get('is_blocked') else '']])
+    for c in ('P', 'R', 'T'):                    # fees as ₹ numbers
+        for cell in ws[c][1:]:
+            cell.number_format = '#,##0'
+    for i, wdt in enumerate((6, 26, 15, 26, 10, 14, 16, 14, 10, 8, 11, 11, 34, 9,
+                             26, 12, 26, 12, 26, 12, 26, 16, 60, 17, 8)):
+        ws.column_dimensions[get_column_letter(i + 1)].width = wdt
+    bio = io.BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+    stamp = (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime('%Y-%m-%d_%H%M')
+    logging.info("pg users list export: %s doctors", len(docs))
+    return send_file(bio, as_attachment=True, download_name=f'registered_doctors_{stamp}.xlsx',
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
 def _export_allotted(conn, base, where, params):
@@ -690,6 +793,8 @@ def user_detail(user_id):
         back_url = '/admin/pg/users'
     conn = get_db()
     try:
+        from pg_admin.data import speciality_interest as _SI
+        _SI.ensure_cols(conn)
         row = conn.execute("SELECT * FROM pg_users WHERE id = ?", (user_id,)).fetchone()
         if not row:
             abort(404)
@@ -911,6 +1016,7 @@ def user_detail(user_id):
                            state_max_other=state_max_other,
                            specialty_mdms=_json2.dumps(specialty_mdms),
                            specialty_dnb=_json2.dumps(specialty_dnb),
+                           si_options=_si_options(), si_priorities=(1, 2, 3),
                            back_url=back_url,
                            fu_thread=fu_thread, fu_state=fu_state, fu_statuses=fu_statuses,
                            fu_time_slots=fu_time_slots,
@@ -1022,7 +1128,6 @@ def user_save(user_id):
         'neet_pg_rank': _int_or_none(form.get('neet_pg_rank')),
         'neet_pg_score': _int_or_none(form.get('neet_pg_score')),
         'home_state_rank': _int_or_none(form.get('home_state_rank')),
-        'target_speciality': (form.get('target_speciality') or '').strip(),
         'city': (form.get('city') or '').strip(),
         'state': (form.get('state') or '').strip(),
         'college': (form.get('college') or '').strip(),
@@ -1036,8 +1141,22 @@ def user_save(user_id):
     # means "no change". Only touch state when a value is chosen.
     if not fields['state']:
         fields.pop('state')
+    from pg_admin.data import speciality_interest as _SI
+    si_form = 'target_spec_1' in form          # the Speciality interest section was on the submitted form
+    if si_form:
+        for k in _SI.SPEC_KEYS:
+            fields[k] = _SI.clean_spec(form.get(k))
+        for k in _SI.FEE_KEYS:
+            fields[k] = _SI.clean_fee(form.get(k))
     conn = get_db()
     try:
+        _SI.ensure_cols(conn)
+        if si_form:      # "Spec 1, Spec 2, Spec 3" into the old field — unless it is old free text nothing replaced
+            cur = dict(conn.execute("SELECT target_speciality, target_spec_1, target_spec_2, target_spec_3 "
+                                    "FROM pg_users WHERE id = ?", (user_id,)).fetchone() or {})
+            new = _SI.joined(fields)
+            if new or (cur.get('target_speciality') or '').strip() == _SI.joined(cur):
+                fields['target_speciality'] = new
         try:
             conn.execute("ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS neet_pg_score INTEGER")
             conn.commit()
@@ -1577,3 +1696,89 @@ def team_link_check():
     body += [_tr(r, True) for r in matched] or ["<tr><td colspan='4' style='padding:12px;color:#94a3b8'>None yet.</td></tr>"]
     body.append("</table></div>")
     return "\n".join(body)
+
+
+# ── Speciality interest: match what doctors typed earlier to the new dropdown (founder 2026-12-03) ──
+@login_required
+def speciality_match():
+    """GET: preview — every distinct old 'Target speciality' text, how many doctors typed it and the dropdown
+    speciality(ies) it would become. POST (admin): fill target_spec_1..3 ONLY for doctors whose three new fields
+    are still empty; the old typed text is never changed. Nothing is saved on GET."""
+    from html import escape
+    from pg_admin.data import speciality_interest as _SI
+    admin = _require_admin()
+    if not admin:
+        flash('Admin access required', 'error')
+        return redirect(url_for('dashboard'))
+    conn = get_db()
+    try:
+        _SI.ensure_cols(conn)
+        rows = [dict(r) for r in conn.execute(
+            "SELECT id, target_speciality FROM pg_users WHERE COALESCE(TRIM(target_speciality),'') <> '' "
+            "AND COALESCE(target_spec_1,'') = '' AND COALESCE(target_spec_2,'') = '' AND COALESCE(target_spec_3,'') = ''"
+        ).fetchall()]
+        groups = {}
+        for r in rows:
+            t = ' '.join((r['target_speciality'] or '').split())
+            g = groups.setdefault(t.lower(), {'text': t, 'ids': [], 'match': _SI.guess(t)})
+            g['ids'].append(r['id'])
+        if request.method == 'POST' and request.form.get('action') == 'clear_unmatched':
+            # founder 2026-12-03: entries with no speciality ('Any', 'Yet not decided') are cleared; the typed text is
+            # kept in target_speciality_typed (never shown), so nothing is lost
+            n = 0
+            for g in groups.values():
+                if g['match']:
+                    continue
+                for uid in g['ids']:
+                    conn.execute("UPDATE pg_users SET target_speciality_typed = target_speciality, target_speciality = '', "
+                                 "updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? "
+                                 "AND COALESCE(target_spec_1,'') = '' AND COALESCE(target_spec_2,'') = '' "
+                                 "AND COALESCE(target_spec_3,'') = '' AND COALESCE(target_speciality_typed,'') = ''",
+                                 ((admin.get('name') or 'admin') + ' (speciality clear)', uid))
+                    n += 1
+            conn.commit()
+            flash(f'Cleared the typed speciality of {n} doctors that matched no speciality.', 'success')
+            return redirect('/admin/pg/users/speciality-match')
+        if request.method == 'POST':
+            n = 0
+            for g in groups.values():
+                if not g['match']:
+                    continue
+                specs = (g['match'] + ['', '', ''])[:3]
+                for uid in g['ids']:
+                    conn.execute("UPDATE pg_users SET target_spec_1 = ?, target_spec_2 = ?, target_spec_3 = ?, "
+                                 "updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? "
+                                 "AND COALESCE(target_spec_1,'') = '' AND COALESCE(target_spec_2,'') = '' "
+                                 "AND COALESCE(target_spec_3,'') = ''",
+                                 (specs[0], specs[1], specs[2], (admin.get('name') or 'admin') + ' (speciality match)', uid))
+                    n += 1
+            conn.commit()
+            flash(f'Filled the speciality priorities for {n} doctors from what they typed earlier. '
+                  'Their typed text is unchanged.', 'success')
+            return redirect('/admin/pg/users/speciality-match')
+        items = sorted(groups.values(), key=lambda g: (not g['match'], -len(g['ids']), g['text'].lower()))
+        matched = sum(len(g['ids']) for g in items if g['match'])
+        unmatched = sum(len(g['ids']) for g in items if not g['match'])
+    except Exception as e:
+        conn.rollback()
+        logging.error("speciality_match: %s", e)
+        flash('Could not load the speciality list.', 'error')
+        return redirect('/admin/pg/users')
+    finally:
+        conn.close()
+    trs = ''.join(
+        f"<tr><td>{len(g['ids'])}</td><td>{escape(g['text'])}</td>"
+        f"<td>{'<br>'.join(f'{i + 1}. ' + escape(m) for i, m in enumerate(g['match'])) or '<span style=color:#b45309>No match — stays as typed; the team can pick it on the profile</span>'}</td></tr>"
+        for g in items)
+    return (f"""<!doctype html><html><head><meta charset="utf-8"><title>Speciality matching</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#1f2937}}
+table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:top}}
+th{{background:#1e3a5f;color:#fff}}.btn{{background:#F58220;color:#fff;border:0;padding:10px 16px;border-radius:6px;font-size:15px;cursor:pointer}}</style></head><body>
+<p><a href="/admin/pg/users">← Registered Doctors</a></p>
+<h2>Speciality matching — preview</h2>
+<p>Doctors who typed a target speciality earlier but have no priorities set yet: <b>{matched + unmatched}</b>.
+<b>{matched}</b> can be matched to the dropdown (first speciality typed = priority 1); <b>{unmatched}</b> have no match and stay as typed.
+Applying fills only the three new fields of these doctors; the text they typed is not changed. Fees stay empty.</p>
+<form method="POST" onsubmit="return confirm('Fill the speciality priorities for {matched} doctors?')"><button class="btn" {'disabled' if not matched else ''}>Apply the {matched} matches</button></form>
+<form method="POST" style="margin-top:8px" onsubmit="return confirm('Clear what {unmatched} doctors typed (no speciality matched)?')"><input type="hidden" name="action" value="clear_unmatched"><button class="btn" style="background:#6b7280" {'disabled' if not unmatched else ''}>Clear the {unmatched} unmatched entries</button></form>
+<table style="margin-top:16px"><tr><th>Doctors</th><th>They typed</th><th>Becomes</th></tr>{trs}</table></body></html>""")
