@@ -688,6 +688,8 @@ def register_pg_admin(app):
                      diag_states.pg_states_cleanup, methods=['GET', 'POST'])
     app.add_url_rule('/admin/diag/pg-scores', 'pg_scores_check',
                      diag_neet_scores.pg_scores_check, methods=['GET', 'POST'])
+    app.add_url_rule('/admin/pg/users/speciality-match', 'pg_users_speciality_match',
+                     users_admin.speciality_match, methods=['GET', 'POST'])     # founder 2026-12-03
     app.add_url_rule('/admin/pg/users/<int:user_id>/save', 'pg_user_save',
                      users_admin.user_save, methods=['POST'])
     app.add_url_rule('/admin/pg/users/<int:user_id>/allotment-mark', 'pg_user_allotment_mark',
