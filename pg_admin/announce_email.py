@@ -33,6 +33,27 @@ ANNOUNCEMENTS = {
         'note': 'For final confirmation, always check your allotment in the official MCC PDF or on mcc.nic.in '
                 'before you act.',
     },
+    # founder 2026-12-03: not-qualified doctors + doctors with no score and no rank, NOBODY with a seat allotted
+    'nq_update_profile_2026': {
+        'audience': 'nq_or_none_not_allotted',
+        'subject': 'NEET PG cut-off reduction? Be ready — update your profile now',
+        'title': 'Waiting for a NEET PG cut-off reduction? Keep your profile ready',
+        'preheader': 'Stray and mop-up round college offers, revised management & NRI fees — '
+                     'update your NEET PG score and rank so you don\'t miss them.',
+        'lead': 'If you are still taking part in NEET PG 2026 counselling, please make sure your '
+                '<b>NEET PG score and All-India rank</b> are up to date on your GooCampus profile. '
+                'With an updated profile you get:',
+        'bullets': [
+            'College offers for the <b>stray vacancy and mop-up rounds</b>',
+            '<b>Real-time updates</b> when colleges revise their fees, including <b>management and NRI seats</b>',
+            'Offers from colleges <b>if the qualifying cut-off is reduced</b>',
+        ],
+        'links': [],
+        'button': ('Update my profile →', 'https://goocampus.in/dashboard/settings'),
+        'note': 'Please note: as of 3 December 2026 there is no official announcement that the NEET PG cut-off '
+                'will be reduced. Keep your score and rank updated so you don\'t miss any offers if it happens — '
+                'we will tell you as soon as there is official news.',
+    },
 }
 
 
@@ -56,6 +77,7 @@ def build_html(key, name=''):
     links = ''.join(
         f'<li style="margin:6px 0;"><a href="{u}" style="color:#ea580c;font-weight:700;text-decoration:none;">'
         f'{escape(t)}</a></li>' for t, u in a['links'])
+    links += ''.join(f'<li style="margin:6px 0;">{b}</li>' for b in a.get('bullets', []))   # fixed, founder-approved HTML
     inner = (
         f'<p style="margin:0 0 10px;color:#0f172a;font-size:15px;">{greeting}</p>'
         f'<p style="margin:0 0 12px;color:#0f172a;font-size:16px;line-height:1.55;">{a["lead"]}</p>'
@@ -66,10 +88,29 @@ def build_html(key, name=''):
     return render_branded_email(a['title'], inner, preheader=a['preheader'])
 
 
-def recipients(conn, counts=None):
+def _audience_ids(conn, audience):
+    """Doctor ids an announcement is limited to (None = every free doctor).
+    'nq_or_none_not_allotted' (founder 2026-12-03): NEET not qualified (score < 262, or no score and rank above the
+    cut-off rank) OR no score and no rank — and NO seat allotment matched on their rank (even a wrongly typed rank that
+    matches a seat excludes them). Blocked accounts never."""
+    if not audience:
+        return None
+    if audience == 'nq_or_none_not_allotted':
+        from pg_admin import neet_qualify as nq
+        from pg_admin.routes.users_admin import _allotted_sql
+        qs = nq.qual_sql(conn)
+        return {r['id'] for r in conn.execute(
+            f"SELECT u.id FROM pg_users u WHERE COALESCE(u.is_blocked,0) = 0 AND ({qs['no']} OR {qs['unknown']}) "
+            f"AND NOT {_allotted_sql('u')}").fetchall()}
+    raise ValueError('unknown audience')
+
+
+def recipients(conn, counts=None, key=None):
     """FREE registered doctors only (founder 2026-10-26): never paid plans (any active paid / counselling plan),
-    internal clients, team members, Counselling Desk accounts or staff. One email per address."""
+    internal clients, team members, Counselling Desk accounts or staff. One email per address.
+    An announcement with an 'audience' is further limited to that group (see _audience_ids)."""
     from pg_admin.data.entitlements import full_news_access
+    only = _audience_ids(conn, (ANNOUNCEMENTS.get(key) or {}).get('audience'))
     rows = conn.execute(
         "SELECT u.id, u.name, LOWER(TRIM(COALESCE(u.email,''))) AS email, "
         "  EXISTS (SELECT 1 FROM pg_subscriptions s JOIN pg_plans p ON p.id = s.plan_id "
@@ -80,7 +121,12 @@ def recipients(conn, counts=None):
         "SELECT LOWER(TRIM(email)) AS email FROM employees WHERE COALESCE(email,'') <> ''").fetchall()}
     seen, out = set(), []
     c = {'registered': len(rows), 'no_email': 0, 'paid_internal_team': 0, 'staff_email': 0, 'duplicate_email': 0}
+    if only is not None:
+        c['in_audience'] = len(only)
+        c['not_in_audience'] = 0
     for r in rows:
+        if only is not None and r['id'] not in only:
+            c['not_in_audience'] += 1; continue
         em = r['email']
         if not em or '@' not in em:
             c['no_email'] += 1; continue
@@ -112,7 +158,7 @@ def _send_all(key):
         ensure_table(conn)
         done = {r['email'] for r in conn.execute(
             "SELECT email FROM pg_announcement_sends WHERE announcement=?", [key]).fetchall()}
-        todo = [r for r in recipients(conn) if r['email'] not in done]
+        todo = [r for r in recipients(conn, key=key) if r['email'] not in done]
         conn.commit()
         logger.info("announcement %s → %s recipient(s)", key, len(todo))
         from pg_admin import email_tracking as ET
@@ -150,7 +196,7 @@ def status(key):
         r = conn.execute("SELECT COUNT(*) AS n, COALESCE(SUM(ok),0) AS ok FROM pg_announcement_sends "
                          "WHERE announcement=?", [key]).fetchone()
         counts = {}
-        n = len(recipients(conn, counts))
+        n = len(recipients(conn, counts, key=key))
         return {'recipients': n, 'breakdown': counts, 'sent': int(r['ok'] or 0),
                 'failed': int(r['n'] or 0) - int(r['ok'] or 0)}
     finally:

@@ -423,6 +423,35 @@
     </div>
   </div>
 
+  <!-- PROFILE HISTORY (founder 2026-12-03): logins, logouts, active days, every profile change — IST -->
+<div class="card" id="history">
+  <h3><i class="fa-solid fa-clock-rotate-left"></i> Profile history
+    <span class="n">{{ hist_sum.logins or 0 }} login{{ '' if hist_sum.logins==1 else 's' }}{% if hist_sum.last_login %} · last {{ hist_sum.last_login.strftime('%d %b %Y, %I:%M %p') }}{% endif %}
+      · {{ hist_sum.changes or 0 }} profile change{{ '' if hist_sum.changes==1 else 's' }}{% if hist_sum.last_change %} · last {{ hist_sum.last_change.strftime('%d %b %Y, %I:%M %p') }}{% endif %}
+      · active {{ hist_sum.active_days or 0 }} day{{ '' if hist_sum.active_days==1 else 's' }}</span></h3>
+  <p style="font-size:0.78rem;color:var(--gray-500);margin:-0.3rem 0 0.7rem;">Times in IST. Logins recorded since 27 Oct 2026; the doctor's own profile edits and log-outs since 3 Dec 2026.</p>
+  {% if not history %}
+  <p style="font-size:0.85rem;color:var(--gray-400);margin:0;">Nothing recorded yet for this doctor.</p>
+  {% else %}
+  {% set kc = {'login': ('#1e3a5f', 'Login'), 'logout': ('#6b7280', 'Logout'), 'change': ('#F58220', 'Profile change'), 'active': ('#15803d', 'Active')} %}
+  <div style="max-height:420px;overflow:auto;">
+  <table class="tbl">
+    <thead><tr><th>When (IST)</th><th>What</th><th>Details</th><th>By</th></tr></thead>
+    <tbody>
+      {% for h in history %}
+      <tr>
+        <td style="color:var(--gray-500);white-space:nowrap;">{{ h.at.strftime('%d %b %Y, %I:%M %p') }}</td>
+        <td style="white-space:nowrap;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:{{ kc[h.kind][0] }};margin-right:6px;"></span>{{ h.title }}</td>
+        <td style="color:var(--gray-600)">{{ h.detail }}</td>
+        <td style="color:var(--gray-500)">{{ h.by or '' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</div>
+
   <!-- DASHBOARD ACTIVITY (goocampus.in usage) -->
 <div class="card">
   <h3><i class="fa-solid fa-chart-line"></i> Dashboard activity
