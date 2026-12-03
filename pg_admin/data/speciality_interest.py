@@ -85,15 +85,15 @@ def joined(values):
 
 # ---- matching the old free text to the dropdown (one-time, previewed before anything is saved) ----
 _KEYWORDS = [   # (regex on the lower-cased text, option)
+    (r'radiation\s*onco|radio\s*-?\s*o(?:nco|\s*colon)|\bonco', 'MD - Radiation Oncology'),
     (r'radio\s*-?\s*diag|radiolog|\bradio\b|\brd\b|\bmdrd\b', 'MD - Radio-diagnosis'),
-    (r'radiation\s*onco|\bonco', 'MD - Radiation Oncology'),
     (r'radio\s*-?\s*therap', 'MD - Radio-therapy'),
     (r'derma|\bdvl\b|skin|venere', 'MD - Dermatology, Venereology & Leprosy'),
     (r'p(a)?ediat|paeds|\bpeds\b|child', 'MD - Paediatrics'),
     (r'ob\s*g|obs|gyn|gynae|gynec', 'MS - Obstetrics and Gynaecology'),
     (r'ortho', 'MS - Orthopaedics'),
     (r'\bent\b|otorhin', 'MS - ENT (Otorhinolaryngology)'),
-    (r'ophthal|\beye\b', 'MS - Ophthalmology'),
+    (r'op?h?thal|\beye\b', 'MS - Ophthalmology'),
     (r'an(a)?esth', 'MD - Anaesthesiology'),
     (r'psychiat', 'MD - Psychiatry'),
     (r'pulmo|respirat|chest|\btb\b', 'MD - Respiratory Medicine'),
@@ -116,10 +116,15 @@ _KEYWORDS = [   # (regex on the lower-cased text, option)
     (r'tropical', 'MD - Tropical Medicine'),
     (r'hospital\s*admin', 'MD - Hospital Administration'),
     (r'neuro\s*surg', 'MS - Neuro Surgery'),
-    (r'general\s*surg|\bsurgery\b|\bsurg\b|\bgs\b|\bms\s*gen', 'MS - General Surgery'),
-    (r'general\s*med|internal\s*med|\bmedicine\b|\bgm\b|\bmd\s*gen', 'MD - General Medicine'),
+    (r'general\s*surg', 'MS - General Surgery'),
+    (r'general\s*med|internal\s*med', 'MD - General Medicine'),
+]
+_GENERIC = [   # only when nothing more specific is in the same piece ("emergency medicine" ≠ General Medicine)
+    (r'\bsurgery\b|\bsurg\b|\bgs\b|\bms\s*gen', 'MS - General Surgery'),
+    (r'\bmedicine\b|\bmed\b|\bgm\b|\bmd\s*gen', 'MD - General Medicine'),
 ]
 _KW = [(re.compile(p), o) for p, o in _KEYWORDS if o in OPTIONS or not OPTIONS]
+_GEN = [(re.compile(p), o) for p, o in _GENERIC if o in OPTIONS or not OPTIONS]
 
 
 def guess(text):
@@ -133,7 +138,14 @@ def guess(text):
         if not p:
             continue
         exact = next((o for o in OPTIONS if o.lower() == p or o.lower().split(' - ', 1)[-1] == p), None)
-        opt = exact or next((o for rx, o in _KW if rx.search(p)), None)
-        if opt and opt not in hits:
-            hits.append(opt)
+        if exact:
+            found = [exact]
+        else:      # every speciality named in this piece, in the order typed ("ent opthalmology anesthesia")
+            pos = sorted((m.start(), o) for rx, o in _KW for m in [rx.search(p)] if m)
+            if not pos:
+                pos = sorted((m.start(), o) for rx, o in _GEN for m in [rx.search(p)] if m)
+            found = [o for _, o in pos]
+        for opt in found:
+            if opt not in hits:
+                hits.append(opt)
     return hits[:3]
