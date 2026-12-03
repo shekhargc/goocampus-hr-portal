@@ -1616,6 +1616,12 @@ def api_pg_profile():
             + (", rank_confirmed_at = COALESCE(rank_confirmed_at, CURRENT_TIMESTAMP), "
                "rank_prompt_closed_at = COALESCE(rank_prompt_closed_at, CURRENT_TIMESTAMP)" if _own_rank else "")
             + " WHERE id = ?", params)
+        try:      # profile history (founder 2026-12-03): every field the doctor changed, with date + time
+            from pg_admin.data import profile_history as _PH
+            _PH.log_changes(conn, row['id'], row, {x.split(' =')[0]: v for x, v in zip(sets, params[:-1])},
+                            'doctor', 'goocampus.in')
+        except Exception as _he:
+            logging.warning("api_pg_profile history: %s", _he)
         conn.commit()
 
         # The Home / Domicile State also becomes the doctor's LOCKED home state for the

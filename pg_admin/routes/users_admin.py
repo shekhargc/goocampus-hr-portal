@@ -958,6 +958,13 @@ def user_detail(user_id):
         except Exception:
             conn.rollback()
 
+        # Profile history (founder 2026-12-03): logins / logouts / active days / every profile change, IST
+        try:
+            from pg_admin.data import profile_history as _PH
+            history, hist_sum = _PH.timeline(conn, user_id), _PH.summary(conn, user_id)
+        except Exception:
+            conn.rollback(); history, hist_sum = [], {}
+
         # Did this doctor ALSO book a free call? (match a website inquiry by last-10 mobile)
         enquiry = None
         try:
@@ -1012,6 +1019,7 @@ def user_detail(user_id):
                            choice_sets=choice_sets,
                            choice_json=_json2.dumps(choice_json), pgcp_inv=pgcp_inv,
                            choice_team_editable=choice_team_editable, activity=activity,
+                           history=history, hist_sum=hist_sum,
                            enquiry=enquiry, state_options=_canonical_states(),
                            state_max_other=state_max_other,
                            specialty_mdms=_json2.dumps(specialty_mdms),
@@ -1165,19 +1173,15 @@ def user_save(user_id):
         try:
             from pg_admin import allotments as _al
             _al.ensure(conn)
-            before = dict(conn.execute("SELECT neet_pg_rank, neet_pg_score, home_state_rank FROM pg_users "
-                                       "WHERE id = ?", (user_id,)).fetchone() or {})
+            before = dict(conn.execute("SELECT * FROM pg_users WHERE id = ?", (user_id,)).fetchone() or {})
         except Exception:
             conn.rollback(); before = {}
         sets = ', '.join(f"{k} = ?" for k in fields)
         conn.execute(f"UPDATE pg_users SET {sets}, updated_at = CURRENT_TIMESTAMP "
                      "WHERE id = ?", tuple(fields.values()) + (user_id,))
-        for k in ('neet_pg_rank', 'neet_pg_score', 'home_state_rank'):   # rank changes are logged (2026-10-26)
-            if k in before and before.get(k) != fields.get(k):
-                conn.execute("INSERT INTO pg_profile_edit_log (user_id, field, old_value, new_value, changed_by, source) "
-                             "VALUES (?,?,?,?,?,?)", (user_id, k, '' if before.get(k) is None else str(before.get(k)),
-                                                       '' if fields.get(k) is None else str(fields.get(k)),
-                                                       admin.get('name') or 'admin', 'admin'))
+        if before:   # every field the team changed is logged (ranks since 2026-10-26, all fields since 2026-12-03)
+            from pg_admin.data import profile_history as _PH
+            _PH.log_changes(conn, user_id, before, fields, admin.get('name') or 'admin', 'admin')
         # The Home/Domicile State is LOCKED for the doctor and mirrored into
         # pg_doctor_states (role='home'), which drives the counselling home-state
         # choice list. The team can correct it here → keep both in sync so the
