@@ -33,6 +33,8 @@ def ensure_cols(conn):
             conn.execute(f"ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS {k} TEXT DEFAULT ''")
         for k in FEE_KEYS:
             conn.execute(f"ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS {k} INTEGER")
+        # what the doctor typed before the team cleared an unmatchable entry ('Any', 'Yet not decided') — kept, never shown
+        conn.execute("ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS target_speciality_typed TEXT DEFAULT ''")
         conn.commit()
         _READY['done'] = True
     except Exception as e:
@@ -98,7 +100,7 @@ _KEYWORDS = [   # (regex on the lower-cased text, option)
     (r'psychiat', 'MD - Psychiatry'),
     (r'pulmo|respirat|chest|\btb\b', 'MD - Respiratory Medicine'),
     (r'emergency', 'MD - Emergency Medicine'),
-    (r'patholog|\bpath\b', 'MD - Pathology'),
+    (r'patholog|\bpatho?\b', 'MD - Pathology'),
     (r'microbio', 'MD - Microbiology'),
     (r'pharmac', 'MD - Pharmacology'),
     (r'physiolog', 'MD - Physiology'),

@@ -1722,6 +1722,23 @@ def speciality_match():
             t = ' '.join((r['target_speciality'] or '').split())
             g = groups.setdefault(t.lower(), {'text': t, 'ids': [], 'match': _SI.guess(t)})
             g['ids'].append(r['id'])
+        if request.method == 'POST' and request.form.get('action') == 'clear_unmatched':
+            # founder 2026-12-03: entries with no speciality ('Any', 'Yet not decided') are cleared; the typed text is
+            # kept in target_speciality_typed (never shown), so nothing is lost
+            n = 0
+            for g in groups.values():
+                if g['match']:
+                    continue
+                for uid in g['ids']:
+                    conn.execute("UPDATE pg_users SET target_speciality_typed = target_speciality, target_speciality = '', "
+                                 "updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? "
+                                 "AND COALESCE(target_spec_1,'') = '' AND COALESCE(target_spec_2,'') = '' "
+                                 "AND COALESCE(target_spec_3,'') = '' AND COALESCE(target_speciality_typed,'') = ''",
+                                 ((admin.get('name') or 'admin') + ' (speciality clear)', uid))
+                    n += 1
+            conn.commit()
+            flash(f'Cleared the typed speciality of {n} doctors that matched no speciality.', 'success')
+            return redirect('/admin/pg/users/speciality-match')
         if request.method == 'POST':
             n = 0
             for g in groups.values():
@@ -1763,4 +1780,5 @@ th{{background:#1e3a5f;color:#fff}}.btn{{background:#F58220;color:#fff;border:0;
 <b>{matched}</b> can be matched to the dropdown (first speciality typed = priority 1); <b>{unmatched}</b> have no match and stay as typed.
 Applying fills only the three new fields of these doctors; the text they typed is not changed. Fees stay empty.</p>
 <form method="POST" onsubmit="return confirm('Fill the speciality priorities for {matched} doctors?')"><button class="btn" {'disabled' if not matched else ''}>Apply the {matched} matches</button></form>
+<form method="POST" style="margin-top:8px" onsubmit="return confirm('Clear what {unmatched} doctors typed (no speciality matched)?')"><input type="hidden" name="action" value="clear_unmatched"><button class="btn" style="background:#6b7280" {'disabled' if not unmatched else ''}>Clear the {unmatched} unmatched entries</button></form>
 <table style="margin-top:16px"><tr><th>Doctors</th><th>They typed</th><th>Becomes</th></tr>{trs}</table></body></html>""")
