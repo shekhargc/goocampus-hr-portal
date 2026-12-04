@@ -1575,6 +1575,8 @@ def api_pg_profile():
             val = data.get(k)
             if k in _SI.SPEC_KEYS:
                 val = _SI.clean_spec(val)          # only a value from the list (else cleared)
+            elif k == _SI.COURSE_KEY:
+                val = _SI.clean_course(val)        # MD/MS · DNB · Both
             elif k in _SI.FEE_KEYS:
                 val = _SI.clean_fee(val)
             elif k in _PG_INT_FIELDS:

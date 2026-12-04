@@ -17,7 +17,7 @@ LABELS = {
     'neet_pg_rank': 'NEET PG rank (AIR)', 'neet_pg_score': 'NEET PG score', 'home_state_rank': 'Home-state rank',
     'state': 'Home state', 'city': 'City', 'college': 'MBBS college', 'mbbs_college_id': 'MBBS college (database)',
     'mbbs_year': 'MBBS year', 'internship_done': 'Internship done', 'photo_url': 'Photo',
-    'target_speciality': 'Target speciality (text)', 'target_spec_1': 'Speciality priority 1',
+    'target_speciality': 'Target speciality (text)', 'target_course_pref': 'Course preference (MD/MS · DNB · Both)', 'target_spec_1': 'Speciality priority 1',
     'target_spec_2': 'Speciality priority 2', 'target_spec_3': 'Speciality priority 3',
     'target_fee_1': 'Fees/yr priority 1', 'target_fee_2': 'Fees/yr priority 2', 'target_fee_3': 'Fees/yr priority 3',
     'category': 'Category', 'gender': 'Gender', 'source': 'Source', 'tags': 'Tags', 'admin_notes': 'Team notes',

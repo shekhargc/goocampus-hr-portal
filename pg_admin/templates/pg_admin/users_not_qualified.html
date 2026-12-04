@@ -1,0 +1,61 @@
+{% extends "pg_admin/pg_admin_base.html" %}
+{% block title %}Registered Doctors · Not qualified{% endblock %}
+
+{% block section_content %}
+<div style="max-width:1200px;margin:0 auto;padding:1.5rem;">
+  <h1 style="font-size:1.5rem;font-weight:700;color:var(--navy);margin:0 0 0.2rem;">Registered Doctors</h1>
+  <p style="color:var(--gray-500);font-size:0.9rem;margin:0 0 1rem;">
+    Not qualified in NEET-PG 2026 (score below 262 / rank past the cut-off) and doctors with no score and no rank —
+    no seat allotted. <b>Most recently active on top</b> (their own login, profile update or dashboard use);
+    never-logged-in at the bottom.
+    <span style="color:var(--gray-400);">· {{ rows|length }} doctors · {{ never }} never logged in</span></p>
+
+  {% include "pg_admin/_users_tabs.html" %}
+
+  {% set sel = 'padding:0.45rem 0.6rem;border:1px solid var(--gray-300);border-radius:8px;font-size:0.84rem;' %}
+  <form method="get" style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;margin:0 0 1rem;">
+    <select name="show" onchange="this.form.submit()" style="{{ sel }}">
+      {% for k, v in SHOW.items() %}<option value="{{ k }}" {{ 'selected' if (args.get('show','')) == k }}>{{ v }}</option>{% endfor %}</select>
+    <select name="active" onchange="this.form.submit()" style="{{ sel }}">
+      {% for k, v in ACTIVE.items() %}<option value="{{ k }}" {{ 'selected' if (args.get('active','')) == k }}>{{ v }}</option>{% endfor %}</select>
+    <select name="type" onchange="this.form.submit()" style="{{ sel }}">
+      {% for k, v in TYPES.items() %}<option value="{{ k }}" {{ 'selected' if (args.get('type','doctors')) == k }}>{{ v }}</option>{% endfor %}</select>
+    <input name="q" value="{{ args.get('q','') }}" placeholder="🔍 Name / mobile / email" style="{{ sel }}min-width:220px;">
+    <button style="background:var(--navy);color:#fff;border:0;padding:0.48rem 1rem;border-radius:8px;font-weight:700;cursor:pointer;">Filter</button>
+    <a href="{{ xurl }}" style="background:var(--orange);color:#fff;padding:0.48rem 1rem;border-radius:8px;font-weight:700;text-decoration:none;font-size:0.86rem;">⬇ Download this list (Excel)</a>
+  </form>
+
+  <div style="background:#fff;border:1px solid var(--gray-200);border-radius:12px;overflow:auto;box-shadow:0 1px 3px rgba(0,0,0,0.05);">
+    <table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+      <thead><tr>
+        {% set th = 'padding:0.5rem 0.8rem;font-weight:700;color:var(--navy);font-size:0.68rem;text-transform:uppercase;border-bottom:2px solid var(--gray-200);background:var(--gray-50);text-align:left;white-space:nowrap;' %}
+        <th style="{{ th }}width:46px;">#</th><th style="{{ th }}">Doctor</th><th style="{{ th }}">Type</th>
+        <th style="{{ th }}">NEET status</th><th style="{{ th }}">Last active (IST)</th><th style="{{ th }}">Logins</th>
+        <th style="{{ th }}">Registered</th><th style="{{ th }}">Follow-up</th>
+      </tr></thead>
+      <tbody>
+      {% for r in rows %}
+      {% set td = 'padding:0.55rem 0.8rem;border-top:1px solid var(--gray-100);vertical-align:top;' %}
+      <tr>
+        <td style="{{ td }}color:var(--gray-400);font-weight:600;">{{ loop.index }}</td>
+        <td style="{{ td }}"><a href="/admin/pg/users/{{ r.id }}#history" style="font-weight:600;color:var(--navy);text-decoration:none;">
+            {% if r.doc_type == 'team' %}{{ r.name or '(name pending)' }}{% else %}{{ (r.name|dr_name) or '(name pending)' }}{% endif %}</a>
+          <div style="font-size:0.72rem;color:var(--gray-400);">{{ r.mobile or '' }}{% if r.state %} · {{ r.state }}{% endif %}</div></td>
+        <td style="{{ td }}">{{ (r.doc_type or '')|capitalize }}</td>
+        <td style="{{ td }}">{{ r.qual_text }}
+          <div style="font-size:0.72rem;color:var(--gray-400);">{% if r.neet_pg_score %}Score {{ r.neet_pg_score }}{% endif %}{% if r.neet_pg_score and r.neet_pg_rank %} · {% endif %}{% if r.neet_pg_rank %}AIR {{ r.neet_pg_rank }}{% endif %}</div></td>
+        <td style="{{ td }}white-space:nowrap;">{% if r.last_ist %}{{ r.last_ist.strftime('%d %b %Y, %I:%M %p') }}
+            <div style="font-size:0.72rem;color:var(--gray-400);">{{ r.last_what }}</div>
+          {% else %}<span style="color:#b91c1c;font-size:0.8rem;font-weight:600;">Never logged in</span>{% endif %}</td>
+        <td style="{{ td }}">{{ r.logins or 0 }}</td>
+        <td style="{{ td }}white-space:nowrap;">{{ r.reg_ist.strftime('%d %b %Y') if r.reg_ist else '' }}</td>
+        <td style="{{ td }}font-size:0.78rem;">{{ r.fu_status or '—' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" style="padding:2rem;text-align:center;color:var(--gray-400);">No doctors match this filter.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -17,6 +17,9 @@ except Exception:                      # never break the profile over a missing 
     OPTIONS = []
 
 SECTION = 'Speciality interest'
+# asked BEFORE the specialities (founder 2026-12-04): which kind of seat the doctor wants
+COURSE_KEY = 'target_course_pref'
+COURSE_OPTIONS = ['MD/MS', 'DNB', 'Both']
 PRIORITIES = (1, 2, 3)
 SPEC_KEYS = [f'target_spec_{i}' for i in PRIORITIES]
 FEE_KEYS = [f'target_fee_{i}' for i in PRIORITIES]
@@ -35,6 +38,7 @@ def ensure_cols(conn):
             conn.execute(f"ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS {k} INTEGER")
         # what the doctor typed before the team cleared an unmatchable entry ('Any', 'Yet not decided') — kept, never shown
         conn.execute("ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS target_speciality_typed TEXT DEFAULT ''")
+        conn.execute(f"ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS {COURSE_KEY} TEXT DEFAULT ''")
         conn.commit()
         _READY['done'] = True
     except Exception as e:
@@ -45,7 +49,8 @@ def ensure_cols(conn):
 def blueprint():
     """Profile fields for goocampus.in Edit Profile (PG_PROFILE_BLUEPRINT): a 'select' + a rupee amount per priority,
     grouped under one section. Not required."""
-    out = []
+    out = [{'key': COURSE_KEY, 'label': 'Course preference — MD/MS, DNB or both', 'type': 'select',
+            'options': COURSE_OPTIONS, 'editable': True, 'section': SECTION}]
     for i in PRIORITIES:
         out.append({'key': f'target_spec_{i}', 'label': f'Target speciality — priority {i}', 'type': 'select',
                     'options': OPTIONS, 'editable': True, 'section': SECTION})
@@ -58,6 +63,18 @@ def clean_spec(v):
     """A dropdown value, or '' (anything not on the list is dropped — no free text)."""
     v = (v or '').strip()
     return v if v in OPTIONS else ''
+
+
+def clean_course(v):
+    """'MD/MS' | 'DNB' | 'Both' | '' (accepts a few spellings)."""
+    t = (v or '').strip().lower().replace(' ', '')
+    if not t:
+        return ''
+    for o in COURSE_OPTIONS:
+        if t == o.lower().replace(' ', ''):
+            return o
+    return {'md': 'MD/MS', 'ms': 'MD/MS', 'mdms': 'MD/MS', 'md/ms/dnb': 'Both', 'md/msanddnb': 'Both',
+            'both(md/ms&dnb)': 'Both'}.get(t, '')
 
 
 def clean_fee(v):
