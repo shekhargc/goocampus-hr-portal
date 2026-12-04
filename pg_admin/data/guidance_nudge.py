@@ -54,7 +54,12 @@ def missing(row):
     """The pop-up's fields this doctor still lacks (confirmed rank/score are read-only, so never 'missing')."""
     row = row or {}
     locked = row.get('rank_confirmed_at') is not None
-    return [k for k in FIELDS if _empty(row.get(k)) and not (locked and k in ('neet_pg_rank', 'neet_pg_score'))]
+    def gone(k):
+        v = row.get(k)
+        if k == 'neet_pg_score':          # 0 / negative scores are real (negative marking)
+            return v is None or (isinstance(v, str) and not v.strip())
+        return _empty(v)
+    return [k for k in FIELDS if gone(k) and not (locked and k in ('neet_pg_rank', 'neet_pg_score'))]
 
 
 def complete(row):

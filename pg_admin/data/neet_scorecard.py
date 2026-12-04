@@ -82,6 +82,17 @@ def _num(v):
         return 0
 
 
+def _has_score(v):
+    """A NEET-PG score is GIVEN once entered — 0 and negative scores are real (negative marking)."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return False
+    try:
+        int(v)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
 def _naive(t):
     if isinstance(t, str):
         try:
@@ -103,7 +114,7 @@ def is_strict(conn, row, stamp=True):
     created = _naive(row.get('created_at'))
     if created and created >= since:
         return True
-    if _num(row.get('neet_pg_rank')) <= 0 and _num(row.get('neet_pg_score')) <= 0:
+    if _num(row.get('neet_pg_rank')) <= 0 and not _has_score(row.get('neet_pg_score')):
         if stamp and row.get('id'):
             try:
                 conn.execute("UPDATE pg_users SET score_gate_at = CURRENT_TIMESTAMP WHERE id = ? AND score_gate_at IS NULL",
@@ -119,6 +130,8 @@ def is_strict(conn, row, stamp=True):
 def not_qualified(conn, row):
     """True when the doctor's own score / rank says not qualified (no score and no rank → False: unknown)."""
     from pg_admin import neet_qualify as nq
+    if _has_score(row.get('neet_pg_score')) and int(row.get('neet_pg_score')) <= 0:
+        return True                       # 0 / negative score — below 262 by definition
     st = nq.status(_num(row.get('neet_pg_score')), _num(row.get('neet_pg_rank')), nq.cutoff_rank(conn))
     return st in ('no', 'no_rank')
 
@@ -158,7 +171,7 @@ def blocks(st, row):
     if st.get('score_required'):
         if _num((row or {}).get('neet_pg_rank')) <= 0:
             need.append('neet_pg_rank')
-        if _num((row or {}).get('neet_pg_score')) <= 0:
+        if not _has_score((row or {}).get('neet_pg_score')):
             need.append('neet_pg_score')
     if st.get('scorecard', {}).get('required'):
         need.append('neet_scorecard')
