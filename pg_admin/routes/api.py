@@ -1360,6 +1360,8 @@ def _ensure_profile_cols(conn):
     except Exception:
         conn.rollback()
     _SI.ensure_cols(conn)
+    from pg_admin.data import guidance_nudge as _GN
+    _GN.ensure_cols(conn)
 # Once the doctor has CONFIRMED rank / score / home-state rank (My Allotments), Edit Profile shows them read-only:
 # further changes go through the one-time correction (/api/pg/my/rank-confirm) or the team. (founder 2026-10-26)
 _RANK_LOCKED = ('neet_pg_rank', 'neet_pg_score', 'home_state_rank')
@@ -1501,6 +1503,43 @@ def _team_session_user(conn, token):
         return None
 
 
+def _guidance_state(conn, row, locked):
+    try:
+        from pg_admin.data import guidance_nudge as _GN
+        return _GN.state(conn, row, locked)
+    except Exception as e:
+        logging.warning("guidance_state: %s", e)
+        return {'show': False, 'missing': []}
+
+
+def api_pg_guidance_nudge():
+    """POST /api/pg/guidance-nudge {event: 'shown'|'later'} — the website reports the "complete your profile for
+    college offers" pop-up was displayed / closed with Later. Auth like /api/pg/profile. (founder 2026-12-04)"""
+    if not _authorized():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    token = _bearer_token()
+    if not token:
+        return jsonify({'ok': False, 'error': 'no_token'}), 401
+    event = ((request.get_json(silent=True) or {}).get('event') or '').strip()
+    conn = get_db()
+    try:
+        _ensure_profile_cols(conn)
+        row = _pg_user_by_token(conn, token)
+        if not row:
+            return jsonify({'ok': False, 'error': 'invalid_token'}), 401
+        from pg_admin.data import guidance_nudge as _GN
+        if not _GN.record(conn, as_dict(row)['id'], event):
+            return jsonify({'ok': False, 'error': 'bad_event'}), 400
+        return jsonify({'ok': True})
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logging.error("api_pg_guidance_nudge: %s", e)
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+    finally:
+        conn.close()
+
+
 def api_pg_profile():
     """Two-way doctor profile sync with the goocampus.in dashboard, on the SAME
     pg_users record the /admin/pg/users screen shows — so the two always match.
@@ -1551,7 +1590,9 @@ def api_pg_profile():
                             # profile_gate: show the pop-up at all (free doctors only); profile_complete: its rule
                             'profile_gate': profile_gate_applies(conn, row),
                             'profile_complete': profile_complete_for(row, _miss), 'missing': _miss,
-                            'name_missing': not (row.get('name') or '').strip()})
+                            'name_missing': not (row.get('name') or '').strip(),
+                            # "Complete your profile to get college offers" pop-up, once per login (2026-12-04)
+                            'guidance_nudge': _guidance_state(conn, row, _locked)})
 
         # POST — save the doctor's edits.
         data = request.get_json(silent=True) or {}
@@ -1639,6 +1680,11 @@ def api_pg_profile():
                     conn.commit()
             except Exception:
                 conn.rollback()
+        try:      # the profile pop-up stops for good once rank + course + speciality + fee are on file
+            from pg_admin.data import guidance_nudge as _GN
+            _GN.mark_done_if_complete(conn, row['id'])
+        except Exception as _ge:
+            logging.warning("api_pg_profile guidance: %s", _ge)
         _after = conn.execute("SELECT name, state, neet_pg_rank, neet_pg_score, created_at FROM pg_users WHERE id = ?", (row['id'],)).fetchone()
         _after = dict(_after) if _after else {}
         _miss = profile_missing(_after)

@@ -1,0 +1,157 @@
+""""Complete your profile for college offers" pop-up on goocampus.in (founder 2026-12-04).
+
+WHO: doctors who are NOT qualified in NEET-PG 2026 or gave no score and no rank, with no seat allotted — not team /
+Counselling-Desk accounts, not blocked. (Same group as Registered Doctors → Not qualified.)
+WHAT: once per login, a pop-up asking for NEET-PG rank, score, course preference (MD/MS · DNB · Both), specialities
+and fees per year, "to get college offers and better guidance". OPTIONAL — "Later" closes it.
+STOPS FOR GOOD once rank, course preference, speciality 1 and its fee are on file (score optional) (guidance_nudge_done_at is stamped, never asked again even if a field
+is later cleared). Every showing / "Later" / completion is recorded on pg_users.
+
+The website reads `guidance_nudge` from GET /api/pg/profile and reports what happened via
+POST /api/pg/guidance-nudge {event: 'shown' | 'later'}. Completion is detected server-side whenever the profile
+is saved (any screen) — see mark_done_if_complete().
+"""
+import logging
+
+# asked in the pop-up, in this order (rank/score only while empty and not confirmed-locked)
+FIELDS = ('neet_pg_rank', 'neet_pg_score', 'target_course_pref', 'target_spec_1', 'target_fee_1')
+TITLE = 'Complete your profile to get college offers'
+MESSAGE = ('Add your NEET-PG rank and score, the course you prefer (MD/MS, DNB or both), the specialities you want and '
+           'the fees you can pay per year. We use these to send you stray / mop-up vacancy updates, fee changes '
+           '(including management & NRI seats) and college offers that fit you — and if the cut-off is reduced, '
+           'you will hear first. It takes a minute and is optional.')
+_READY = {'done': False}
+
+
+def ensure_cols(conn):
+    """pg_users columns — once per process (never DDL per request)."""
+    if _READY['done']:
+        return
+    try:
+        conn.execute("SET LOCAL lock_timeout = '3s'")
+        for col, ddl in (('guidance_nudge_shown_n', 'INTEGER DEFAULT 0'),
+                         ('guidance_nudge_last_shown_at', 'TIMESTAMP'),
+                         ('guidance_nudge_last_action', "TEXT DEFAULT ''"),
+                         ('guidance_nudge_later_n', 'INTEGER DEFAULT 0'),
+                         ('guidance_nudge_done_at', 'TIMESTAMP')):
+            conn.execute(f"ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS {col} {ddl}")
+        conn.commit()
+        _READY['done'] = True
+    except Exception as e:
+        logging.warning("guidance_nudge.ensure_cols: %s", e)
+        conn.rollback()
+
+
+def _empty(v):
+    return v is None or (isinstance(v, (int, float)) and v <= 0) or (isinstance(v, str) and not v.strip())
+
+
+# fields that must be on file for "done" — score is asked but optional (many doctors know only their rank)
+REQUIRED_FOR_DONE = ('neet_pg_rank', 'target_course_pref', 'target_spec_1', 'target_fee_1')
+
+
+def missing(row):
+    """The pop-up's fields this doctor still lacks (confirmed rank/score are read-only, so never 'missing')."""
+    row = row or {}
+    locked = row.get('rank_confirmed_at') is not None
+    return [k for k in FIELDS if _empty(row.get(k)) and not (locked and k in ('neet_pg_rank', 'neet_pg_score'))]
+
+
+def complete(row):
+    miss = missing(row)
+    return not any(k in miss for k in REQUIRED_FOR_DONE)
+
+
+def in_audience(conn, row):
+    """Not qualified / no score+rank, no seat allotted, not team/Desk, not blocked. Any error → False."""
+    try:
+        row = row or {}
+        if int(row.get('is_team_member') or 0) or int(row.get('desk_access') or 0) or int(row.get('is_blocked') or 0):
+            return False
+        from pg_admin import neet_qualify as nq
+        st = nq.status(row.get('neet_pg_score') or 0, row.get('neet_pg_rank') or 0, nq.cutoff_rank(conn))
+        if st in ('yes', 'yes_rank'):
+            return False
+        from pg_admin.routes.users_admin import _allotted_sql
+        hit = conn.execute(f"SELECT 1 FROM pg_users u WHERE u.id = ? AND {_allotted_sql('u')}", (row.get('id'),)).fetchone()
+        return not hit
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logging.warning("guidance_nudge.in_audience: %s", e)
+        return False
+
+
+def state(conn, row, locked=False):
+    """{show, missing, title, message} for GET /api/pg/profile. Shown once per login: only if not shown since the
+    doctor's latest OTP sign-in. Never after it is done."""
+    out = {'show': False, 'missing': [], 'title': TITLE, 'message': MESSAGE}
+    try:
+        row = row or {}
+        if row.get('guidance_nudge_done_at'):
+            return out
+        miss = missing(row)
+        out['missing'] = miss
+        if not in_audience(conn, row):
+            return out
+        if complete(row):
+            mark_done_if_complete(conn, row.get('id'))
+            return out
+        last_shown = row.get('guidance_nudge_last_shown_at')
+        if last_shown:
+            r = conn.execute("SELECT MAX(created_at) AS t FROM pg_login_log WHERE user_id = ?", (row.get('id'),)).fetchone()
+            last_login = r['t'] if r else None
+            naive = lambda t: t.replace(tzinfo=None) if getattr(t, 'tzinfo', None) else t
+            if not last_login or naive(last_login) <= naive(last_shown):
+                return out                           # already shown in this login
+        out['show'] = True
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logging.warning("guidance_nudge.state: %s", e)
+    return out
+
+
+def record(conn, user_id, event):
+    """'shown' (pop-up displayed) | 'later' (closed without completing). Returns True if saved."""
+    if event == 'shown':
+        sql = ("UPDATE pg_users SET guidance_nudge_shown_n = COALESCE(guidance_nudge_shown_n,0) + 1, "
+               "guidance_nudge_last_shown_at = CURRENT_TIMESTAMP, guidance_nudge_last_action = 'shown' "
+               "WHERE id = ? AND guidance_nudge_done_at IS NULL")
+    elif event == 'later':
+        sql = ("UPDATE pg_users SET guidance_nudge_later_n = COALESCE(guidance_nudge_later_n,0) + 1, "
+               "guidance_nudge_last_action = 'later' WHERE id = ? AND guidance_nudge_done_at IS NULL")
+    else:
+        return False
+    conn.execute(sql, (user_id,))
+    conn.commit()
+    return True
+
+
+def mark_done_if_complete(conn, user_id):
+    """Stamp done (once) when every pop-up field is on file. Called after any profile save. Never raises."""
+    try:
+        row = conn.execute("SELECT * FROM pg_users WHERE id = ?", (user_id,)).fetchone()
+        if not row or row.get('guidance_nudge_done_at') or not complete(dict(row)):
+            return False
+        conn.execute("UPDATE pg_users SET guidance_nudge_done_at = CURRENT_TIMESTAMP, guidance_nudge_last_action = 'done' "
+                     "WHERE id = ? AND guidance_nudge_done_at IS NULL", (user_id,))
+        conn.commit()
+        return True
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logging.warning("guidance_nudge.mark_done_if_complete: %s", e)
+        return False
+
+
+def label(row):
+    """Team-facing one-liner for the Not qualified tab / Excel."""
+    row = row or {}
+    if row.get('guidance_nudge_done_at'):
+        return 'Completed'
+    n = int(row.get('guidance_nudge_shown_n') or 0)
+    if not n:
+        return 'Not shown yet'
+    later = int(row.get('guidance_nudge_later_n') or 0)
+    return f"Shown {n}×" + (f", Later {later}×" if later else '')

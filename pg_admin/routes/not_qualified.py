@@ -55,6 +55,7 @@ def _rows(conn, args):
     if q:
         conds.append("(u.name ILIKE ? OR u.mobile ILIKE ? OR u.email ILIKE ?)"); params += [f'%{q}%'] * 3
     sql = (f"SELECT u.id, u.name, u.mobile, u.email, u.state, u.neet_pg_score, u.neet_pg_rank, u.home_state_rank, "
+           f"u.guidance_nudge_done_at, u.guidance_nudge_shown_n, u.guidance_nudge_later_n, "
            f"u.created_at, {cat} AS doc_type, ll.last_login, COALESCE(ll.logins,0) AS logins, ch.last_change, "
            f"ev.last_event, {last} AS last_active FROM pg_users u {_ACT} WHERE {' AND '.join(conds)} "
            f"ORDER BY {last} DESC NULLS LAST, u.created_at DESC NULLS LAST, u.id DESC")
@@ -83,7 +84,8 @@ def _extra(r, cut):
     if la:
         what = ('Updated profile' if la == r.get('last_change') else
                 'Logged in' if la == r.get('last_login') else 'Used the dashboard')
-    return {'qual_text': qual, 'last_ist': _ist(la), 'last_what': what, 'reg_ist': _ist(r.get('created_at')),
+    from pg_admin.data import guidance_nudge as GN
+    return {'nudge': GN.label(r), 'qual_text': qual, 'last_ist': _ist(la), 'last_what': what, 'reg_ist': _ist(r.get('created_at')),
             'mobile10': _m10(r.get('mobile'))}
 
 
@@ -103,6 +105,8 @@ def not_qualified():
     rows, counts, fu = [], {}, {}
     try:
         _al.ensure(conn)
+        from pg_admin.data import guidance_nudge as _GN
+        _GN.ensure_cols(conn)
         rows = _rows(conn, args)
         try:
             from pg_admin import followups as _fu
@@ -146,7 +150,8 @@ def _excel(rows):
     ws = wb.active
     ws.title = 'Not qualified'
     ws.append(['S.No', 'Doctor', 'Mobile', 'Email', 'Type', 'Home state', 'NEET status', 'Score', 'AIR',
-               'Home-state rank', 'Last active (IST)', 'Last activity', 'Logins', 'Registered (IST)', 'Follow-up status'])
+               'Home-state rank', 'Last active (IST)', 'Last activity', 'Logins', 'Registered (IST)', 'Follow-up status',
+               'Profile pop-up'])
     for c in ws[1]:
         c.font, c.fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1E3A5F')
     ws.freeze_panes = 'C2'
@@ -156,8 +161,8 @@ def _excel(rows):
             _CATEGORY_LABELS.get(r['doc_type'], r['doc_type'] or ''), r['state'] or '', r['qual_text'],
             r['neet_pg_score'] or '', r['neet_pg_rank'] or '', r['home_state_rank'] or '',
             r['last_ist'].strftime('%d-%b-%Y %H:%M') if r['last_ist'] else 'Never logged in', r['last_what'],
-            r['logins'] or 0, r['reg_ist'].strftime('%d-%b-%Y %H:%M') if r['reg_ist'] else '', r['fu_status'])])
-    for col, w in zip('ABCDEFGHIJKLMNO', (6, 28, 15, 28, 10, 16, 22, 8, 10, 12, 18, 18, 8, 18, 16)):
+            r['logins'] or 0, r['reg_ist'].strftime('%d-%b-%Y %H:%M') if r['reg_ist'] else '', r['fu_status'], r['nudge'])])
+    for col, w in zip('ABCDEFGHIJKLMNOP', (6, 28, 15, 28, 10, 16, 22, 8, 10, 12, 18, 18, 8, 18, 16, 18)):
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)

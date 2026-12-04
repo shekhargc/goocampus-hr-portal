@@ -31,7 +31,7 @@
         {% set th = 'padding:0.5rem 0.8rem;font-weight:700;color:var(--navy);font-size:0.68rem;text-transform:uppercase;border-bottom:2px solid var(--gray-200);background:var(--gray-50);text-align:left;white-space:nowrap;' %}
         <th style="{{ th }}width:46px;">#</th><th style="{{ th }}">Doctor</th><th style="{{ th }}">Type</th>
         <th style="{{ th }}">NEET status</th><th style="{{ th }}">Last active (IST)</th><th style="{{ th }}">Logins</th>
-        <th style="{{ th }}">Registered</th><th style="{{ th }}">Follow-up</th>
+        <th style="{{ th }}">Registered</th><th style="{{ th }}">Follow-up</th><th style="{{ th }}">Profile pop-up</th>
       </tr></thead>
       <tbody>
       {% for r in rows %}
@@ -50,9 +50,10 @@
         <td style="{{ td }}">{{ r.logins or 0 }}</td>
         <td style="{{ td }}white-space:nowrap;">{{ r.reg_ist.strftime('%d %b %Y') if r.reg_ist else '' }}</td>
         <td style="{{ td }}font-size:0.78rem;">{{ r.fu_status or '—' }}</td>
+        <td style="{{ td }}font-size:0.78rem;white-space:nowrap;{{ 'color:#166534;font-weight:700;' if r.nudge == 'Completed' else 'color:var(--gray-500);' }}">{{ r.nudge }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="8" style="padding:2rem;text-align:center;color:var(--gray-400);">No doctors match this filter.</td></tr>
+      <tr><td colspan="9" style="padding:2rem;text-align:center;color:var(--gray-400);">No doctors match this filter.</td></tr>
       {% endfor %}
       </tbody>
     </table>

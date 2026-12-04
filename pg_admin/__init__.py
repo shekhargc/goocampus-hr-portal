@@ -637,6 +637,8 @@ def register_pg_admin(app):
     # pg_users record the admin screen shows. Blueprint-driven so fields stay in sync.
     app.add_url_rule('/api/pg/profile', 'api_pg_profile',
                      api.api_pg_profile, methods=['GET', 'POST'])
+    # "Complete your profile for college offers" pop-up: shown / Later events (founder 2026-12-04)
+    app.add_url_rule('/api/pg/guidance-nudge', 'api_pg_guidance_nudge', api.api_pg_guidance_nudge, methods=['POST'])
 
     # ── Pricing & Plans admin ──────────────────────────────────────────────
     app.add_url_rule('/admin/pg/plans', 'pg_plans_admin',
