@@ -20,6 +20,26 @@ MESSAGE = ('Add your NEET-PG rank and score, the course you prefer (MD/MS, DNB o
            'the fees you can pay per year. We use these to send you stray / mop-up vacancy updates, fee changes '
            '(including management & NRI seats) and college offers that fit you — and if the cut-off is reduced, '
            'you will hear first. It takes a minute and is optional.')
+# Two steps (founder 2026-12-04): 1) name / rank / score (only what is missing), "Next" → 2) the WHOLE speciality
+# section — course preference, all 3 specialities with their fees — pre-filled with what the doctor already gave.
+SPECIALITY_HINT = 'Please fill these details to get better counselling guidance from the GooCampus team.'
+SPECIALITY_FIELDS = ('target_course_pref', 'target_spec_1', 'target_fee_1', 'target_spec_2', 'target_fee_2',
+                     'target_spec_3', 'target_fee_3')
+
+
+def steps(row, miss):
+    """[{key, title, hint, fields}] for the pop-up. Step 1 only when name / rank / score is missing."""
+    row = row or {}
+    basics = (['name'] if not (row.get('name') or '').strip() else []) + \
+        [k for k in ('neet_pg_rank', 'neet_pg_score') if k in miss]
+    out = []
+    if basics:
+        out.append({'key': 'basics', 'title': 'Your NEET-PG details', 'hint': '', 'fields': basics})
+    out.append({'key': 'speciality', 'title': 'Speciality interest', 'hint': SPECIALITY_HINT,
+                'fields': list(SPECIALITY_FIELDS)})
+    return out
+
+
 _READY = {'done': False}
 
 
@@ -54,7 +74,12 @@ def missing(row):
     """The pop-up's fields this doctor still lacks (confirmed rank/score are read-only, so never 'missing')."""
     row = row or {}
     locked = row.get('rank_confirmed_at') is not None
-    return [k for k in FIELDS if _empty(row.get(k)) and not (locked and k in ('neet_pg_rank', 'neet_pg_score'))]
+    def gone(k):
+        v = row.get(k)
+        if k == 'neet_pg_score':          # 0 / negative scores are real (negative marking)
+            return v is None or (isinstance(v, str) and not v.strip())
+        return _empty(v)
+    return [k for k in FIELDS if gone(k) and not (locked and k in ('neet_pg_rank', 'neet_pg_score'))]
 
 
 def complete(row):
@@ -83,15 +108,16 @@ def in_audience(conn, row):
 
 
 def state(conn, row, locked=False):
-    """{show, missing, title, message} for GET /api/pg/profile. Shown once per login: only if not shown since the
+    """{show, missing, title, message, steps} for GET /api/pg/profile (steps = what each pop-up screen shows). Shown once per login: only if not shown since the
     doctor's latest OTP sign-in. Never after it is done."""
-    out = {'show': False, 'missing': [], 'title': TITLE, 'message': MESSAGE}
+    out = {'show': False, 'missing': [], 'title': TITLE, 'message': MESSAGE, 'steps': []}
     try:
         row = row or {}
         if row.get('guidance_nudge_done_at'):
             return out
         miss = missing(row)
         out['missing'] = miss
+        out['steps'] = steps(row, miss)
         if not in_audience(conn, row):
             return out
         if complete(row):
