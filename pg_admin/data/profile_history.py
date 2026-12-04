@@ -23,7 +23,8 @@ LABELS = {
     'category': 'Category', 'gender': 'Gender', 'source': 'Source', 'tags': 'Tags', 'admin_notes': 'Team notes',
 }
 SOURCES = {'goocampus.in': 'Doctor (goocampus.in)', 'admin': 'Team (Registered Doctors)', 'desk': 'Counselling Desk',
-           'result_sheet': 'NEET result sheet', 'my_allotments': 'Doctor (My Allotments)'}
+           'result_sheet': 'NEET result sheet', 'my_allotments': 'Doctor (My Allotments)',
+           'inquiry_name': 'Team (name copied from their inquiry)'}
 _SKIP = {'updated_by', 'updated_at'}
 
 

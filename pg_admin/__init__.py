@@ -694,6 +694,9 @@ def register_pg_admin(app):
                      users_admin.speciality_match, methods=['GET', 'POST'])     # founder 2026-12-03
     from pg_admin.routes import activity_log as _actlog     # doctor activity log (founder 2026-12-03)
     app.add_url_rule('/admin/pg/users/activity-log', 'pg_users_activity_log', _actlog.activity_log, methods=['GET'])
+    from pg_admin.routes import name_from_inquiries as _nfi     # blank names <- inquiry names (founder 2026-12-04)
+    app.add_url_rule('/admin/pg/users/name-from-inquiries', 'pg_users_name_from_inquiries', _nfi.name_from_inquiries,
+                     methods=['GET', 'POST'])
     from pg_admin.routes import not_qualified as _nq_tab    # Not qualified tab (founder 2026-12-04)
     app.add_url_rule('/admin/pg/users/not-qualified', 'pg_users_not_qualified', _nq_tab.not_qualified, methods=['GET'])
     app.add_url_rule('/admin/pg/users/<int:user_id>/save', 'pg_user_save',

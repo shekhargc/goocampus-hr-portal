@@ -40845,7 +40845,12 @@ def sales_inquiries_list():
         try: conn.rollback()
         except Exception: pass
     conn.close()
-    return render_template('sales_inquiries.html', user=user, role=role, inquiries=rows,
+    # registered doctors: name + Open go to their PROFILE, if this person can open Registered Doctors (founder 2026-12-04)
+    try:
+        can_view_doctors = bool(user.get('is_admin')) or has_section_permission(user, 'goocampus_in', 'users', 'view')
+    except Exception:
+        can_view_doctors = bool(user.get('is_admin'))
+    return render_template('sales_inquiries.html', user=user, role=role, inquiries=rows, can_view_doctors=can_view_doctors,
                            statuses=INQUIRY_STATUSES, counts=counts, total=len(rows),
                            f_status=f_status, q=q, active_section='sales')
 
