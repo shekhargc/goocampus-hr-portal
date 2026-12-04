@@ -121,6 +121,7 @@
     <div class="info-strip">
       <span><span class="k">Email:</span> <span class="v">{{ d.email or '—' }}</span></span>
       <span><span class="k">Joined:</span> <span class="v">{{ d.created_at|format_datetime if d.created_at else '—' }}</span></span>
+      {% if d.target_course_pref %}<span><span class="k">Course preference:</span> <span class="v">{{ d.target_course_pref }}</span></span>{% endif %}
       <span><span class="k">Target:</span> <span class="v">{% if d.target_spec_1 or d.target_spec_2 or d.target_spec_3 %}{% for i in (1, 2, 3) %}{% if d['target_spec_' ~ i] %}{{ i }}. {{ d['target_spec_' ~ i] }}{% if d['target_fee_' ~ i] %} (₹{{ '{:,}'.format(d['target_fee_' ~ i]) }}/yr){% endif %}{% if not loop.last %} &nbsp;{% endif %}{% endif %}{% endfor %}{% else %}{{ d.target_speciality or '—' }}{% endif %}</span></span>
       <span><span class="k">College:</span> <span class="v">{{ d.college or '—' }}</span></span>
       {% if pgcp_inv %}<span><span class="k">PGCP onboarding:</span> <span class="v">{% if pgcp_inv.onb_step %}Step {{ pgcp_inv.onb_step }}/4{% else %}Not started{% endif %}</span></span>{% endif %}
@@ -164,6 +165,11 @@
           {% if d.target_speciality and not (d.target_spec_1 or d.target_spec_2 or d.target_spec_3) %}
           <div style="font-size:0.76rem;color:var(--gray-500);margin:-0.2rem 0 0.5rem;">Typed earlier: <b>{{ d.target_speciality }}</b> — pick the matching speciality below.</div>
           {% endif %}
+          <div class="f" style="max-width:340px;"><label>Course preference</label>
+            <select name="target_course_pref">
+              <option value="">— MD/MS, DNB or both —</option>
+              {% for o in si_course_options or ['MD/MS', 'DNB', 'Both'] %}<option value="{{ o }}" {{ 'selected' if (d.target_course_pref or '') == o }}>{{ o }}</option>{% endfor %}
+            </select></div>
           <div class="fg2">
             {% for i in si_priorities %}
             {% set sv = d['target_spec_' ~ i] or '' %}

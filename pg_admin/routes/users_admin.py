@@ -512,7 +512,7 @@ def _export_list(conn, base, where, params):
             return str(dt or '')
 
     head = ['S.No', 'Doctor', 'Mobile', 'Email', 'Type', 'Plan', 'Home state', 'City', 'NEET-PG year', 'Score',
-            'NEET-PG AIR', 'Home-state rank', 'MBBS college', 'MBBS year',
+            'NEET-PG AIR', 'Home-state rank', 'MBBS college', 'MBBS year', 'Course preference',
             'Speciality 1', 'Fees/yr 1 (₹)', 'Speciality 2', 'Fees/yr 2 (₹)', 'Speciality 3', 'Fees/yr 3 (₹)',
             'Target speciality (typed)', 'Follow-up status', 'Latest seat', 'Registered (IST)', 'Blocked']
     wb = Workbook()
@@ -534,15 +534,15 @@ def _export_list(conn, base, where, params):
             d.get('email') or '', _CATEGORY_LABELS.get(d.get('client_category'), d.get('client_category') or ''),
             d.get('plan_name') or 'Free', d.get('state') or '', d.get('city') or '', d.get('neet_pg_year') or '',
             d.get('neet_pg_score') or '', d.get('neet_pg_rank') or '', d.get('home_state_rank') or '',
-            d.get('college') or '', d.get('mbbs_year') or '',
+            d.get('college') or '', d.get('mbbs_year') or '', d.get('target_course_pref') or '',
             d.get('target_spec_1') or '', d.get('target_fee_1') or '', d.get('target_spec_2') or '',
             d.get('target_fee_2') or '', d.get('target_spec_3') or '', d.get('target_fee_3') or '',
             d.get('target_speciality') or '', sts[i] if i < len(sts) else '', seat, ist(d.get('created_at')),
             'Yes' if d.get('is_blocked') else '']])
-    for c in ('P', 'R', 'T'):                    # fees as ₹ numbers
+    for c in ('Q', 'S', 'U'):                    # fees as ₹ numbers
         for cell in ws[c][1:]:
             cell.number_format = '#,##0'
-    for i, wdt in enumerate((6, 26, 15, 26, 10, 14, 16, 14, 10, 8, 11, 11, 34, 9,
+    for i, wdt in enumerate((6, 26, 15, 26, 10, 14, 16, 14, 10, 8, 11, 11, 34, 9, 12,
                              26, 12, 26, 12, 26, 12, 26, 16, 60, 17, 8)):
         ws.column_dimensions[get_column_letter(i + 1)].width = wdt
     bio = io.BytesIO()
@@ -1024,7 +1024,7 @@ def user_detail(user_id):
                            state_max_other=state_max_other,
                            specialty_mdms=_json2.dumps(specialty_mdms),
                            specialty_dnb=_json2.dumps(specialty_dnb),
-                           si_options=_si_options(), si_priorities=(1, 2, 3),
+                           si_options=_si_options(), si_priorities=(1, 2, 3), si_course_options=['MD/MS', 'DNB', 'Both'],
                            back_url=back_url,
                            fu_thread=fu_thread, fu_state=fu_state, fu_statuses=fu_statuses,
                            fu_time_slots=fu_time_slots,
@@ -1156,6 +1156,7 @@ def user_save(user_id):
             fields[k] = _SI.clean_spec(form.get(k))
         for k in _SI.FEE_KEYS:
             fields[k] = _SI.clean_fee(form.get(k))
+        fields[_SI.COURSE_KEY] = _SI.clean_course(form.get(_SI.COURSE_KEY))
     conn = get_db()
     try:
         _SI.ensure_cols(conn)
