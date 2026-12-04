@@ -1577,8 +1577,9 @@ def api_pg_guidance_nudge():
 
 
 def api_pg_scorecard():
-    """NEET-PG scorecard (founder 2026-12-04).
-      GET  /api/pg/scorecard → {ok, scorecard:{required, offered, uploaded, uploaded_at, file_name, message}, profile_complete, …}
+    """NEET-PG scorecard (founder 2026-12-04) — optional, asked once.
+      GET  /api/pg/scorecard → {ok, scorecard:{required(always false), ask, offered, uploaded, uploaded_at, file_name, message}, …}
+      POST /api/pg/scorecard  JSON {event:'later'} → the one-time ask is answered (never asked again)
       POST /api/pg/scorecard  multipart 'file'  (or JSON {file_b64, file_name}) — PDF/JPG/PNG/WEBP ≤ 10 MB → stored in R2.
     Auth like /api/pg/profile (X-PG-Key + Bearer)."""
     if not _authorized():
@@ -1595,6 +1596,11 @@ def api_pg_scorecard():
         row = as_dict(row)
         if request.method == 'POST':
             from pg_admin.data import neet_scorecard as _NS
+            _j = request.get_json(silent=True) or {}
+            if not request.files and _j.get('event') == 'later':      # skipped the one-time optional ask
+                _NS.record_later(conn, row['id'])
+                row = dict(conn.execute("SELECT * FROM pg_users WHERE id = ?", (row['id'],)).fetchone())
+                return jsonify({'ok': True, **_status_fields(conn, row)})
             f = request.files.get('file')
             if f:
                 data, fname = f.read(_NS.MAX_BYTES + 1), f.filename

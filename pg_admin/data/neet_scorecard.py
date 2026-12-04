@@ -1,12 +1,11 @@
 """NEET-PG rank / score / scorecard rule on goocampus.in (founder 2026-12-04).
 
-STRICT doctors — everything mandatory in the dashboard profile pop-up (name, home state, rank, score) and, if the
-rank/score shows they are NOT qualified, the NEET-PG scorecard upload too:
+STRICT doctors — mandatory in the dashboard profile pop-up: name, home state, rank, score:
   • new sign-ups (account created after the rule was switched ON), and
   • existing doctors who had NO rank and NO score when the rule first saw them (stamped pg_users.score_gate_at,
     so the rule stays with them after they fill it).
-OPTIONAL — existing doctors who had already entered rank/score and are not qualified are only OFFERED the upload
-(with "Later"); nothing blocks them. Qualified doctors are never asked for a scorecard.
+SCORECARD — NEVER mandatory (founder 2026-12-04). Every not-qualified doctor (new or existing) is ASKED ONCE, optionally;
+uploading or "Later" answers it for good (neet_scorecard_ask_at). Qualified doctors are never asked.
 
 The rule is behind a switch (pg_kv 'scorecard_gate_on_at' = ISO time it was switched on; empty = OFF) so it can be
 turned on only after goocampus.in can show the upload. While OFF nothing changes for anyone.
@@ -35,7 +34,9 @@ def ensure_cols(conn):
         for col, ddl in (('neet_scorecard_key', "TEXT DEFAULT ''"), ('neet_scorecard_name', "TEXT DEFAULT ''"),
                          ('neet_scorecard_type', "TEXT DEFAULT ''"), ('neet_scorecard_size', 'INTEGER'),
                          ('neet_scorecard_sha', "TEXT DEFAULT ''"), ('neet_scorecard_at', 'TIMESTAMP'),
-                         ('score_gate_at', 'TIMESTAMP')):
+                         ('score_gate_at', 'TIMESTAMP'),
+                         # the ONE optional ask (founder 2026-12-04: never mandatory): answered = uploaded or 'later'
+                         ('neet_scorecard_ask_at', 'TIMESTAMP'), ('neet_scorecard_ask_action', "TEXT DEFAULT ''")):
             conn.execute(f"ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS {col} {ddl}")
         conn.execute("CREATE TABLE IF NOT EXISTS pg_kv (key TEXT PRIMARY KEY, value TEXT DEFAULT '', "
                      "updated_by TEXT DEFAULT '', updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
@@ -138,12 +139,15 @@ def not_qualified(conn, row):
 
 def state(conn, row, gate_applies=True):
     """What the dashboard must do about rank / score / scorecard for this doctor.
-    {on, strict, score_required, scorecard: {required, offered, uploaded, uploaded_at, file_name, message}}"""
+    {on, strict, score_required, scorecard: {required, ask, offered, uploaded, uploaded_at, file_name, message}}
+    The scorecard is NEVER mandatory (founder 2026-12-04, "don't block people off the dashboard"): required is always
+    False; `ask` = the one-time optional ask is due (not qualified, not uploaded, not yet answered — upload or Later);
+    `offered` = not qualified and not uploaded (quiet Edit Profile box only)."""
     row = row or {}
     uploaded = bool((row.get('neet_scorecard_key') or '').strip())
     up_at = row.get('neet_scorecard_at')
     out = {'on': False, 'strict': False, 'score_required': False,
-           'scorecard': {'required': False, 'offered': False, 'uploaded': uploaded,
+           'scorecard': {'required': False, 'ask': False, 'offered': False, 'uploaded': uploaded,
                          'uploaded_at': (up_at.isoformat() + 'Z') if hasattr(up_at, 'isoformat') else None,
                          'file_name': row.get('neet_scorecard_name') or '', 'message': MESSAGE}}
     try:
@@ -154,10 +158,9 @@ def state(conn, row, gate_applies=True):
         out['strict'] = strict
         out['score_required'] = strict
         nq_ = not_qualified(conn, row)
-        if strict and nq_:
-            out['scorecard']['required'] = not uploaded
-        elif nq_ and not uploaded and not int(row.get('is_team_member') or 0):
+        if nq_ and not uploaded and not int(row.get('is_team_member') or 0) and not int(row.get('desk_access') or 0):
             out['scorecard']['offered'] = True
+            out['scorecard']['ask'] = not row.get('neet_scorecard_ask_at')
     except Exception as e:
         logging.warning("neet_scorecard.state: %s", e)
         try: conn.rollback()
@@ -173,9 +176,14 @@ def blocks(st, row):
             need.append('neet_pg_rank')
         if not _has_score((row or {}).get('neet_pg_score')):
             need.append('neet_pg_score')
-    if st.get('scorecard', {}).get('required'):
-        need.append('neet_scorecard')
-    return need
+    return need                       # the scorecard never blocks (founder 2026-12-04)
+
+
+def record_later(conn, user_id):
+    """The doctor skipped the one-time optional ask — never asked again."""
+    conn.execute("UPDATE pg_users SET neet_scorecard_ask_at = CURRENT_TIMESTAMP, neet_scorecard_ask_action = 'later' "
+                 "WHERE id = ? AND neet_scorecard_ask_at IS NULL", (user_id,))
+    conn.commit()
 
 
 def sniff(b):
@@ -207,7 +215,10 @@ def save_upload(conn, row, data, filename, by='doctor', source='goocampus.in'):
         return False, 'upload_failed'
     name = re.sub(r'[^\w.\- ()]+', '_', filename or f'scorecard.{_ALLOWED[ctype]}')[:150]
     conn.execute("UPDATE pg_users SET neet_scorecard_key = ?, neet_scorecard_name = ?, neet_scorecard_type = ?, "
-                 "neet_scorecard_size = ?, neet_scorecard_sha = ?, neet_scorecard_at = CURRENT_TIMESTAMP WHERE id = ?",
+                 "neet_scorecard_size = ?, neet_scorecard_sha = ?, neet_scorecard_at = CURRENT_TIMESTAMP, "
+                 "neet_scorecard_ask_at = COALESCE(neet_scorecard_ask_at, CURRENT_TIMESTAMP), "
+                 "neet_scorecard_ask_action = CASE WHEN neet_scorecard_ask_at IS NULL THEN 'uploaded' "
+                 "ELSE neet_scorecard_ask_action END WHERE id = ?",
                  (key, name, ctype, len(data), hashlib.sha256(data).hexdigest(), row['id']))
     try:
         from pg_admin.data import profile_history as _PH

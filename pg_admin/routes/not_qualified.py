@@ -56,7 +56,7 @@ def _rows(conn, args):
         conds.append("(u.name ILIKE ? OR u.mobile ILIKE ? OR u.email ILIKE ?)"); params += [f'%{q}%'] * 3
     sql = (f"SELECT u.id, u.name, u.mobile, u.email, u.state, u.neet_pg_score, u.neet_pg_rank, u.home_state_rank, "
            f"u.guidance_nudge_done_at, u.guidance_nudge_shown_n, u.guidance_nudge_later_n, "
-           f"u.neet_scorecard_key, u.neet_scorecard_at, u.score_gate_at, "
+           f"u.neet_scorecard_key, u.neet_scorecard_at, u.score_gate_at, u.neet_scorecard_ask_action, "
            f"u.created_at, {cat} AS doc_type, ll.last_login, COALESCE(ll.logins,0) AS logins, ch.last_change, "
            f"ev.last_event, {last} AS last_active FROM pg_users u {_ACT} WHERE {' AND '.join(conds)} "
            f"ORDER BY {last} DESC NULLS LAST, u.created_at DESC NULLS LAST, u.id DESC")
@@ -168,7 +168,7 @@ def _excel(rows):
             r['last_ist'].strftime('%d-%b-%Y %H:%M') if r['last_ist'] else 'Never logged in', r['last_what'],
             r['logins'] or 0, r['reg_ist'].strftime('%d-%b-%Y %H:%M') if r['reg_ist'] else '', r['fu_status'], r['nudge'],
             ('Uploaded ' + _ist(r['neet_scorecard_at']).strftime('%d-%b-%Y')) if r.get('neet_scorecard_key') and r.get('neet_scorecard_at')
-            else ('Uploaded' if r.get('neet_scorecard_key') else ''))])
+            else ('Uploaded' if r.get('neet_scorecard_key') else ('Skipped (Later)' if r.get('neet_scorecard_ask_action') == 'later' else '')))])
     for col, w in zip('ABCDEFGHIJKLMNOPQ', (6, 28, 15, 28, 10, 16, 22, 8, 10, 12, 18, 18, 8, 18, 16, 18, 16)):
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
