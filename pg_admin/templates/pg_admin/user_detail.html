@@ -146,7 +146,8 @@
             <div class="f"><label>Name</label><input name="name" value="{{ d.name or '' }}"></div>
             <div class="f"><label>Email</label><input name="email" value="{{ d.email or '' }}"></div>
             <div class="f"><label>NEET-PG year</label><input name="neet_pg_year" value="{{ d.neet_pg_year or '' }}"></div>
-            <div class="f"><label>NEET-PG score</label><input type="number" name="neet_pg_score" value="{{ d.neet_pg_score or '' }}"></div>
+            <div class="f"><label>NEET-PG score</label><input type="number" name="neet_pg_score" value="{{ d.neet_pg_score or '' }}">
+              <small style="font-size:0.7rem;">{% if d.neet_scorecard_key %}<a href="/admin/pg/users/{{ d.id }}/scorecard" target="_blank" style="color:#166534;font-weight:700;">📄 View NEET scorecard</a>{% if d.neet_scorecard_at %} <span style="color:var(--gray-400);">uploaded {{ d.neet_scorecard_at|format_datetime }}</span>{% endif %}{% else %}<span style="color:var(--gray-400);">No scorecard uploaded</span>{% endif %}</small></div>
           <div class="f"><label>NEET-PG rank (All India)</label><input type="number" name="neet_pg_rank" value="{{ d.neet_pg_rank or '' }}"></div>
             <div class="f"><label>Home-state merit rank</label><input type="number" name="home_state_rank" value="{{ d.home_state_rank or '' }}" placeholder="for state counselling results"></div>
             <div class="f"><label>College</label><input name="college" value="{{ d.college or '' }}"></div>

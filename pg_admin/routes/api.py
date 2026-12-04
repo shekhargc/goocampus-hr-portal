@@ -1217,10 +1217,10 @@ def api_pg_entitlements():
         ent = entitlements.summary(conn, uid)
         missing, name_missing = [], False
         if uid:
-            _pr = conn.execute("SELECT name, state, neet_pg_rank, neet_pg_score, created_at FROM pg_users WHERE id = ?", (uid,)).fetchone()
+            _pr = conn.execute("SELECT * FROM pg_users WHERE id = ?", (uid,)).fetchone()
             _pr = dict(_pr) if _pr else {}
-            missing = profile_missing(_pr)
-            name_missing = not (_pr.get('name') or '').strip()
+            _st = _status_fields(conn, _pr)
+            missing, name_missing = _st['missing'], _st['name_missing']
         # Surface plan/features at the TOP LEVEL too (flat contract), in addition to the
         # nested `entitlements` — so both { plan } and { entitlements: { plan } } work.
         # profile_complete/missing: state + rank + score are mandatory before the College Predictor;
@@ -1228,8 +1228,10 @@ def api_pg_entitlements():
         return jsonify({'ok': True, 'logged_in': bool(uid),
                         'entitlements': ent,
                         'plan': ent.get('plan'), 'features': ent.get('features'),
-                        'profile_complete': bool(uid) and profile_complete_for(_pr, missing), 'missing': missing,
-                        'name_missing': name_missing})
+                        'profile_complete': bool(uid) and _st['profile_complete'], 'missing': missing,
+                        'name_missing': name_missing,
+                        'score_required': bool(uid) and _st['score_required'],
+                        'scorecard': _st['scorecard'] if uid else {}})
     except Exception as e:
         try: conn.rollback()
         except Exception: pass
@@ -1360,6 +1362,10 @@ def _ensure_profile_cols(conn):
     except Exception:
         conn.rollback()
     _SI.ensure_cols(conn)
+    from pg_admin.data import guidance_nudge as _GN
+    _GN.ensure_cols(conn)
+    from pg_admin.data import neet_scorecard as _NS
+    _NS.ensure_cols(conn)
 # Once the doctor has CONFIRMED rank / score / home-state rank (My Allotments), Edit Profile shows them read-only:
 # further changes go through the one-time correction (/api/pg/my/rank-confirm) or the team. (founder 2026-10-26)
 _RANK_LOCKED = ('neet_pg_rank', 'neet_pg_score', 'home_state_rank')
@@ -1411,6 +1417,38 @@ def profile_complete_for(row, missing=None):
     if created is None or getattr(created, 'replace', None) and created.replace(tzinfo=None) >= PROFILE_RANK_REQUIRED_FROM:
         need.append('neet_pg_rank')
     return not any(k in missing for k in need)
+
+
+def profile_status(conn, row):
+    """(profile_complete, missing, scorecard_state) with the NEET rank/score/scorecard rule (founder 2026-12-04,
+    pg_admin/data/neet_scorecard.py) on top of profile_complete_for. `row` must be the full pg_users row.
+    While the rule's switch is OFF this equals the old answer."""
+    row = row or {}
+    miss = profile_missing(row)
+    base = profile_complete_for(row, miss)
+    sc, extra = {}, []
+    try:
+        from pg_admin.data import neet_scorecard as _NS
+        if _NS.on_since(conn):
+            sc = _NS.state(conn, row, profile_gate_applies(conn, row))
+            extra = _NS.blocks(sc, row)
+        else:
+            sc = _NS.state(conn, row, False)
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logging.warning("profile_status: %s", e)
+    miss = list(miss) + [k for k in extra if k in ('neet_pg_rank', 'neet_pg_score') and k not in miss]
+    return (base and not extra), miss, sc
+
+
+def _status_fields(conn, row):
+    """The profile-completeness keys every doctor endpoint returns."""
+    complete, miss, sc = profile_status(conn, row)
+    return {'profile_complete': complete, 'missing': miss,
+            'name_missing': not ((row or {}).get('name') or '').strip(),
+            # NEET rule (2026-12-04): score_required = score is mandatory in the pop-up; scorecard = upload state
+            'score_required': bool(sc.get('score_required')), 'scorecard': sc.get('scorecard') or {}}
 
 
 def profile_gate_applies(conn, row):
@@ -1501,6 +1539,89 @@ def _team_session_user(conn, token):
         return None
 
 
+def _guidance_state(conn, row, locked):
+    try:
+        from pg_admin.data import guidance_nudge as _GN
+        return _GN.state(conn, row, locked)
+    except Exception as e:
+        logging.warning("guidance_state: %s", e)
+        return {'show': False, 'missing': []}
+
+
+def api_pg_guidance_nudge():
+    """POST /api/pg/guidance-nudge {event: 'shown'|'later'} — the website reports the "complete your profile for
+    college offers" pop-up was displayed / closed with Later. Auth like /api/pg/profile. (founder 2026-12-04)"""
+    if not _authorized():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    token = _bearer_token()
+    if not token:
+        return jsonify({'ok': False, 'error': 'no_token'}), 401
+    event = ((request.get_json(silent=True) or {}).get('event') or '').strip()
+    conn = get_db()
+    try:
+        _ensure_profile_cols(conn)
+        row = _pg_user_by_token(conn, token)
+        if not row:
+            return jsonify({'ok': False, 'error': 'invalid_token'}), 401
+        from pg_admin.data import guidance_nudge as _GN
+        if not _GN.record(conn, as_dict(row)['id'], event):
+            return jsonify({'ok': False, 'error': 'bad_event'}), 400
+        return jsonify({'ok': True})
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logging.error("api_pg_guidance_nudge: %s", e)
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+    finally:
+        conn.close()
+
+
+def api_pg_scorecard():
+    """NEET-PG scorecard (founder 2026-12-04).
+      GET  /api/pg/scorecard → {ok, scorecard:{required, offered, uploaded, uploaded_at, file_name, message}, profile_complete, …}
+      POST /api/pg/scorecard  multipart 'file'  (or JSON {file_b64, file_name}) — PDF/JPG/PNG/WEBP ≤ 10 MB → stored in R2.
+    Auth like /api/pg/profile (X-PG-Key + Bearer)."""
+    if not _authorized():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    token = _bearer_token()
+    if not token:
+        return jsonify({'ok': False, 'error': 'no_token'}), 401
+    conn = get_db()
+    try:
+        _ensure_profile_cols(conn)
+        row = _pg_user_by_token(conn, token)
+        if not row:
+            return jsonify({'ok': False, 'error': 'invalid_token'}), 401
+        row = as_dict(row)
+        if request.method == 'POST':
+            from pg_admin.data import neet_scorecard as _NS
+            f = request.files.get('file')
+            if f:
+                data, fname = f.read(_NS.MAX_BYTES + 1), f.filename
+            else:
+                import base64
+                j = request.get_json(silent=True) or {}
+                try:
+                    b64 = str(j.get('file_b64') or '')
+                    data = base64.b64decode(b64.split(',', 1)[-1]) if b64 else b''
+                except Exception:
+                    data = b''
+                fname = j.get('file_name') or ''
+            ok, err = _NS.save_upload(conn, row, data, fname)
+            if not ok:
+                return jsonify({'ok': False, 'error': err, 'max_mb': _NS.MAX_BYTES // (1024 * 1024),
+                                'allowed': ['pdf', 'jpg', 'png', 'webp']}), (503 if err == 'storage_unavailable' else 400)
+            row = dict(conn.execute("SELECT * FROM pg_users WHERE id = ?", (row['id'],)).fetchone())
+        return jsonify({'ok': True, **_status_fields(conn, row)})
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logging.error("api_pg_scorecard: %s", e)
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+    finally:
+        conn.close()
+
+
 def api_pg_profile():
     """Two-way doctor profile sync with the goocampus.in dashboard, on the SAME
     pg_users record the /admin/pg/users screen shows — so the two always match.
@@ -1550,8 +1671,9 @@ def api_pg_profile():
                                              if hasattr(_reg, 'isoformat') else (str(_reg) if _reg else None),
                             # profile_gate: show the pop-up at all (free doctors only); profile_complete: its rule
                             'profile_gate': profile_gate_applies(conn, row),
-                            'profile_complete': profile_complete_for(row, _miss), 'missing': _miss,
-                            'name_missing': not (row.get('name') or '').strip()})
+                            **_status_fields(conn, row),
+                            # "Complete your profile to get college offers" pop-up, once per login (2026-12-04)
+                            'guidance_nudge': _guidance_state(conn, row, _locked)})
 
         # POST — save the doctor's edits.
         data = request.get_json(silent=True) or {}
@@ -1604,9 +1726,7 @@ def api_pg_profile():
                     {k: row.get(k) or '' for k in _SI.SPEC_KEYS}):
                 sets.append("target_speciality = ?"); params.append(_SI.joined(merged))
         if not sets:
-            _miss = profile_missing(row)
-            return jsonify({'ok': True, 'updated': 0, 'profile_complete': profile_complete_for(row, _miss), 'missing': _miss,
-                            'name_missing': not (row.get('name') or '').strip()})
+            return jsonify({'ok': True, 'updated': 0, **_status_fields(conn, row)})
         params.append(row['id'])
         # The doctor typing their own All-India rank (Edit Profile / the predictor's rank prompt) IS a confirmation —
         # never ask them to confirm it again (founder 2026-10-26, Dr. Anjali's feedback).
@@ -1639,11 +1759,14 @@ def api_pg_profile():
                     conn.commit()
             except Exception:
                 conn.rollback()
-        _after = conn.execute("SELECT name, state, neet_pg_rank, neet_pg_score, created_at FROM pg_users WHERE id = ?", (row['id'],)).fetchone()
+        try:      # the profile pop-up stops for good once rank + course + speciality + fee are on file
+            from pg_admin.data import guidance_nudge as _GN
+            _GN.mark_done_if_complete(conn, row['id'])
+        except Exception as _ge:
+            logging.warning("api_pg_profile guidance: %s", _ge)
+        _after = conn.execute("SELECT * FROM pg_users WHERE id = ?", (row['id'],)).fetchone()
         _after = dict(_after) if _after else {}
-        _miss = profile_missing(_after)
-        return jsonify({'ok': True, 'updated': len(sets), 'profile_complete': profile_complete_for(_after, _miss), 'missing': _miss,
-                        'name_missing': not (_after.get('name') or '').strip()})
+        return jsonify({'ok': True, 'updated': len(sets), **_status_fields(conn, _after)})
     except Exception as e:
         try: conn.rollback()
         except Exception: pass

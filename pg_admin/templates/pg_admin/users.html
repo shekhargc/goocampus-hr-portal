@@ -189,6 +189,7 @@
   <a class="pu-btn pu-btn-ghost" href="/admin/pg/users?{{ request.query_string.decode() }}{{ '&' if request.query_string }}export=list" title="Excel of every doctor this filter / search shows (all pages): profile, NEET details, speciality interest, follow-up status, latest seat">⬇ Download this list (Excel)</a>
   <a class="pu-btn pu-btn-ghost" href="/admin/pg/users/activity-log" title="Every doctor's logins, log-outs, active days and profile changes by date and time — filter + Excel">🕘 Activity log</a>
   <a class="pu-btn pu-btn-ghost" href="/admin/pg/users?{{ request.query_string.decode() }}{{ '&' if request.query_string }}export=allotted" title="Excel of the doctors in this filter who got a seat: name, mobile, type, authority, round, college, course">⬇ Download allotted (Excel)</a>
+  {% if session.get('is_admin') %}<a class="pu-btn pu-btn-ghost" href="/admin/pg/users/name-from-inquiries" title="Doctors who signed up without a name: copy the name from their Sales inquiry (matched by mobile) — preview first">👤 Names from inquiries</a>{% endif %}
   {% if session.get('is_admin') %}<a class="pu-btn pu-btn-ghost" href="/admin/diag/pg-states" title="Fix misspelt / duplicate states">🧹 Clean up states</a>{% endif %}
   {% if session.get('is_admin') %}<a class="pu-btn pu-btn-ghost" href="/admin/diag/pg-scores" title="Check entered rank + score against the NEET-PG result sheet; fill blank scores">🔎 Check scores vs result</a>{% endif %}
 </form>

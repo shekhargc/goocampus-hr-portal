@@ -55,6 +55,8 @@ def _rows(conn, args):
     if q:
         conds.append("(u.name ILIKE ? OR u.mobile ILIKE ? OR u.email ILIKE ?)"); params += [f'%{q}%'] * 3
     sql = (f"SELECT u.id, u.name, u.mobile, u.email, u.state, u.neet_pg_score, u.neet_pg_rank, u.home_state_rank, "
+           f"u.guidance_nudge_done_at, u.guidance_nudge_shown_n, u.guidance_nudge_later_n, "
+           f"u.neet_scorecard_key, u.neet_scorecard_at, u.score_gate_at, "
            f"u.created_at, {cat} AS doc_type, ll.last_login, COALESCE(ll.logins,0) AS logins, ch.last_change, "
            f"ev.last_event, {last} AS last_active FROM pg_users u {_ACT} WHERE {' AND '.join(conds)} "
            f"ORDER BY {last} DESC NULLS LAST, u.created_at DESC NULLS LAST, u.id DESC")
@@ -83,7 +85,8 @@ def _extra(r, cut):
     if la:
         what = ('Updated profile' if la == r.get('last_change') else
                 'Logged in' if la == r.get('last_login') else 'Used the dashboard')
-    return {'qual_text': qual, 'last_ist': _ist(la), 'last_what': what, 'reg_ist': _ist(r.get('created_at')),
+    from pg_admin.data import guidance_nudge as GN
+    return {'nudge': GN.label(r), 'qual_text': qual, 'last_ist': _ist(la), 'last_what': what, 'reg_ist': _ist(r.get('created_at')),
             'mobile10': _m10(r.get('mobile'))}
 
 
@@ -100,9 +103,13 @@ def not_qualified():
     if not excel:
         session['pg_users_back'] = request.full_path      # profile's "← back" returns here
     conn = get_db()
-    rows, counts, fu = [], {}, {}
+    rows, counts, fu, gate_on = [], {}, {}, None
     try:
         _al.ensure(conn)
+        from pg_admin.data import guidance_nudge as _GN, neet_scorecard as _NS
+        _GN.ensure_cols(conn)
+        _NS.ensure_cols(conn)
+        gate_on = _NS.on_since(conn)
         rows = _rows(conn, args)
         try:
             from pg_admin import followups as _fu
@@ -128,7 +135,9 @@ def not_qualified():
         counts['nq'] = len(rows)
     never = sum(1 for r in rows if not r['last_login'] and not r['last_event'])
     xurl = request.full_path + ('&' if '?' in request.full_path else '?') + 'export=xlsx'
+    uploaded = sum(1 for r in rows if r.get('neet_scorecard_key'))
     return render_template('pg_admin/users_not_qualified.html', rows=rows, counts=counts, active='nq',
+                           gate_on=_ist(gate_on), uploaded=uploaded, is_admin=bool(user.get('is_admin')),
                            never=never, args=args, SHOW=SHOW, ACTIVE=ACTIVE, TYPES=TYPES, xurl=xurl,
                            active_section='goocampus_in')
 
@@ -146,7 +155,8 @@ def _excel(rows):
     ws = wb.active
     ws.title = 'Not qualified'
     ws.append(['S.No', 'Doctor', 'Mobile', 'Email', 'Type', 'Home state', 'NEET status', 'Score', 'AIR',
-               'Home-state rank', 'Last active (IST)', 'Last activity', 'Logins', 'Registered (IST)', 'Follow-up status'])
+               'Home-state rank', 'Last active (IST)', 'Last activity', 'Logins', 'Registered (IST)', 'Follow-up status',
+               'Profile pop-up', 'NEET scorecard'])
     for c in ws[1]:
         c.font, c.fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1E3A5F')
     ws.freeze_panes = 'C2'
@@ -156,8 +166,10 @@ def _excel(rows):
             _CATEGORY_LABELS.get(r['doc_type'], r['doc_type'] or ''), r['state'] or '', r['qual_text'],
             r['neet_pg_score'] or '', r['neet_pg_rank'] or '', r['home_state_rank'] or '',
             r['last_ist'].strftime('%d-%b-%Y %H:%M') if r['last_ist'] else 'Never logged in', r['last_what'],
-            r['logins'] or 0, r['reg_ist'].strftime('%d-%b-%Y %H:%M') if r['reg_ist'] else '', r['fu_status'])])
-    for col, w in zip('ABCDEFGHIJKLMNO', (6, 28, 15, 28, 10, 16, 22, 8, 10, 12, 18, 18, 8, 18, 16)):
+            r['logins'] or 0, r['reg_ist'].strftime('%d-%b-%Y %H:%M') if r['reg_ist'] else '', r['fu_status'], r['nudge'],
+            ('Uploaded ' + _ist(r['neet_scorecard_at']).strftime('%d-%b-%Y')) if r.get('neet_scorecard_key') and r.get('neet_scorecard_at')
+            else ('Uploaded' if r.get('neet_scorecard_key') else ''))])
+    for col, w in zip('ABCDEFGHIJKLMNOPQ', (6, 28, 15, 28, 10, 16, 22, 8, 10, 12, 18, 18, 8, 18, 16, 18, 16)):
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)
@@ -165,3 +177,51 @@ def _excel(rows):
     stamp = (datetime.utcnow() + timedelta(hours=5, minutes=30)).strftime('%Y-%m-%d_%H%M')
     return send_file(buf, as_attachment=True, download_name=f'not_qualified_doctors_{stamp}.xlsx',
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@login_required
+def scorecard_switch():
+    """Admin: turn the NEET rank/score/scorecard rule ON / OFF (pg_admin/data/neet_scorecard.py)."""
+    from pg_admin.routes.users_admin import _require_admin
+    from pg_admin.data import neet_scorecard as _NS
+    admin = _require_admin()
+    if not admin:
+        flash('Admin access required', 'error')
+        return redirect(url_for('dashboard'))
+    on = request.form.get('on') == '1'
+    conn = get_db()
+    try:
+        _NS.ensure_cols(conn)
+        _NS.set_switch(conn, on, admin.get('name') or 'admin')
+        logging.info("scorecard rule switched %s by %s", 'ON' if on else 'OFF', admin.get('name'))
+        flash('Rank + score + scorecard rule is now ' + ('ON' if on else 'OFF') + '.', 'success')
+    except Exception as e:
+        conn.rollback()
+        logging.error("scorecard_switch: %s", e)
+        flash('Could not change the switch.', 'error')
+    finally:
+        conn.close()
+    return redirect('/admin/pg/users/not-qualified')
+
+
+@login_required
+def scorecard_view(user_id):
+    """Team: open a doctor's uploaded NEET-PG scorecard (signed R2 link, 15 min)."""
+    from pg_admin.routes.users_admin import _require_users_section
+    from pg_admin.data.big_files import r2_redirect
+    if not _require_users_section('view'):
+        flash('Access required', 'error')
+        return redirect(url_for('dashboard'))
+    conn = get_db()
+    try:
+        r = conn.execute("SELECT neet_scorecard_key FROM pg_users WHERE id = ?", (user_id,)).fetchone()
+        key = (r['neet_scorecard_key'] if r else '') or ''
+    except Exception:
+        conn.rollback(); key = ''
+    finally:
+        conn.close()
+    resp = r2_redirect(key) if key else None
+    if not resp:
+        flash('No scorecard uploaded (or storage unavailable).', 'error')
+        return redirect(f'/admin/pg/users/{user_id}')
+    return resp

@@ -633,6 +633,10 @@ def register_pg_admin(app):
     # pg_users record the admin screen shows. Blueprint-driven so fields stay in sync.
     app.add_url_rule('/api/pg/profile', 'api_pg_profile',
                      api.api_pg_profile, methods=['GET', 'POST'])
+    # "Complete your profile for college offers" pop-up: shown / Later events (founder 2026-12-04)
+    app.add_url_rule('/api/pg/guidance-nudge', 'api_pg_guidance_nudge', api.api_pg_guidance_nudge, methods=['POST'])
+    # NEET-PG scorecard upload / state (founder 2026-12-04)
+    app.add_url_rule('/api/pg/scorecard', 'api_pg_scorecard', api.api_pg_scorecard, methods=['GET', 'POST'])
 
     # ── Pricing & Plans admin ──────────────────────────────────────────────
     app.add_url_rule('/admin/pg/plans', 'pg_plans_admin',
@@ -688,8 +692,15 @@ def register_pg_admin(app):
                      users_admin.speciality_match, methods=['GET', 'POST'])     # founder 2026-12-03
     from pg_admin.routes import activity_log as _actlog     # doctor activity log (founder 2026-12-03)
     app.add_url_rule('/admin/pg/users/activity-log', 'pg_users_activity_log', _actlog.activity_log, methods=['GET'])
+    from pg_admin.routes import name_from_inquiries as _nfi     # blank names <- inquiry names (founder 2026-12-04)
+    app.add_url_rule('/admin/pg/users/name-from-inquiries', 'pg_users_name_from_inquiries', _nfi.name_from_inquiries,
+                     methods=['GET', 'POST'])
     from pg_admin.routes import not_qualified as _nq_tab    # Not qualified tab (founder 2026-12-04)
     app.add_url_rule('/admin/pg/users/not-qualified', 'pg_users_not_qualified', _nq_tab.not_qualified, methods=['GET'])
+    app.add_url_rule('/admin/pg/users/scorecard-switch', 'pg_users_scorecard_switch', _nq_tab.scorecard_switch,
+                     methods=['POST'])
+    app.add_url_rule('/admin/pg/users/<int:user_id>/scorecard', 'pg_users_scorecard_view', _nq_tab.scorecard_view,
+                     methods=['GET'])
     app.add_url_rule('/admin/pg/users/<int:user_id>/save', 'pg_user_save',
                      users_admin.user_save, methods=['POST'])
     app.add_url_rule('/admin/pg/users/<int:user_id>/allotment-mark', 'pg_user_allotment_mark',

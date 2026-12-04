@@ -17,13 +17,14 @@ LABELS = {
     'neet_pg_rank': 'NEET PG rank (AIR)', 'neet_pg_score': 'NEET PG score', 'home_state_rank': 'Home-state rank',
     'state': 'Home state', 'city': 'City', 'college': 'MBBS college', 'mbbs_college_id': 'MBBS college (database)',
     'mbbs_year': 'MBBS year', 'internship_done': 'Internship done', 'photo_url': 'Photo',
-    'target_speciality': 'Target speciality (text)', 'target_course_pref': 'Course preference (MD/MS · DNB · Both)', 'target_spec_1': 'Speciality priority 1',
+    'neet_scorecard_key': 'NEET-PG scorecard', 'target_speciality': 'Target speciality (text)', 'target_course_pref': 'Course preference (MD/MS · DNB · Both)', 'target_spec_1': 'Speciality priority 1',
     'target_spec_2': 'Speciality priority 2', 'target_spec_3': 'Speciality priority 3',
     'target_fee_1': 'Fees/yr priority 1', 'target_fee_2': 'Fees/yr priority 2', 'target_fee_3': 'Fees/yr priority 3',
     'category': 'Category', 'gender': 'Gender', 'source': 'Source', 'tags': 'Tags', 'admin_notes': 'Team notes',
 }
 SOURCES = {'goocampus.in': 'Doctor (goocampus.in)', 'admin': 'Team (Registered Doctors)', 'desk': 'Counselling Desk',
-           'result_sheet': 'NEET result sheet', 'my_allotments': 'Doctor (My Allotments)'}
+           'result_sheet': 'NEET result sheet', 'my_allotments': 'Doctor (My Allotments)',
+           'inquiry_name': 'Team (name copied from their inquiry)'}
 _SKIP = {'updated_by', 'updated_at'}
 
 
@@ -98,6 +99,8 @@ def timeline(conn, user_id, limit=200):
             old, new = r['old_value'] or '', r['new_value'] or ''
             if r['field'] == 'photo_url':
                 det = 'photo changed' if new else 'photo removed'
+            elif r['field'] == 'neet_scorecard_key':
+                det = 'scorecard re-uploaded (earlier file kept)' if old else 'scorecard uploaded'
             else:
                 det = f"{old or '(empty)'} → {new or '(empty)'}"
             who = source_label(r['source'])
