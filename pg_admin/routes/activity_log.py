@@ -50,6 +50,8 @@ def _what(r):
     if k == 'change':
         if r['field'] == 'photo_url':
             det = 'photo changed' if r['new_value'] else 'photo removed'
+        elif r['field'] == 'neet_scorecard_key':
+            det = 'scorecard uploaded'
         else:
             det = f"{r['old_value'] or '(empty)'} → {r['new_value'] or '(empty)'}"
         who = f"Team: {r['by_name']}" if r['src'] == 'admin' and r['by_name'] else PH.source_label(r['src'])
