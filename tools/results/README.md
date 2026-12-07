@@ -227,6 +227,26 @@ if given): 3,268 seats (3,262 MD/MS, 6 Diploma); Government 1,574 · GMP 577 · 
 NRI 14; 863 / 2,479 groups within the matrix. vs provisional by AIR: 3,267 same rank, +1 / −5 (NRI/Management), 2 seat
 changes (NRI → Management).
 
+## Karnataka in-service (`karnataka.py`, `karnataka_inservice_r2.py`) — 2026-12-08
+KEA's "PG NEET -2026 MEDICAL (MD/MS) INSERVICE <n> ROUND PROVISIONAL/FINAL SEAT ALLOTMENT" lists (same 8-column table,
+government seats only, no names) are their OWN rounds `Round 1 (In-service)` (round_order 1) and `Round 2 (In-service)`
+(round_order 2) — same round_order as the main round, like `Round 2 (PwD)` / NTRUHS `Round 2 (In-service)`, so the
+website still shows the main round first and the main `Round 1` / `Round 2` are never replaced. Quota `In-service Quota`
+(KEA seat-matrix spelling; the 2025 KEA cut-offs have no in-service quota).
+    /usr/bin/python3 tools/results/karnataka.py <r1_inservice.pdf> <out.json> --round "Round 1 (In-service)" --round-order 1 --status final
+    /usr/bin/python3 tools/results/karnataka_inservice_r2.py <r2_inservice.pdf> <out.json> --prev <r1_inservice out.json> [--seat-matrix a.json,b.json]
+`karnataka_inservice_r2.py` reads COLLEGES / COURSES / GOV_ROOT from karnataka.py (ast). Status column: Reported →
+retained (must be the Round 1 in-service seat); Allotted → same Round 1 seat = retained (given the seat again, noted in
+remarks), another Round 1 in-service seat = upgraded (prev_*), not in Round 1 = fresh. `SCG` (SC printed without the
+S1–S4 sub-group, new in this list) is stored as printed. `--seat-matrix` (informational): seats held after the round vs
+the In-service Quota rows of the given seat-matrix dumps (SC sub-groups pooled for SCG).
+2026 Round 1 in-service FINAL (inbox 2491, 04.12.2026): 53 seats, identical to the provisional (2462) line for line;
+25 colleges; GM 38 · 2AG 5 · GMH 4 · 3BG 2 · 1G / 3AG / SC-BG / SC-CG 1 each.
+2026 Round 2 in-service FINAL (inbox 2487, 07.12.2026; identical to provisional 2488): 54 seats — Reported 29 /
+Allotted 25 → retained 39 (29 Reported + 10 Allotted again to their Round 1 seat), upgraded 14, fresh 1; every Round 1
+in-service candidate is in Round 2; 1 Reported line reprints the category (2AG → GM). Held seats vs the In-service rows
+of the KEA Round 1 + Round 2 seat matrices: 41/51 groups within, 10 over (no separate in-service Round 2 matrix loaded).
+
 ## Maharashtra (`maharashtra.py`)
     /usr/bin/python3 tools/results/maharashtra.py <selection.pdf> <cetcell_mh_common_provisional.json> <cetcell_mh_inservice_provisional.json> <out.json> [--seat-matrix <MH seat rows.json>]
 State CET Cell "PROVISIONAL SELECTION LIST FOR NEET(PG)-CET 2026" (MD/MS/Diploma, Round 1.0): a fixed-width list, one
