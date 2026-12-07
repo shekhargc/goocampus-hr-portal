@@ -97,3 +97,23 @@ the 226 cut-off) is not a merit list and is not read. authority_code is `centac`
 ## Telangana CQ addendum 23.11.2026 (`read_knruhs_tg_addendum_2311.py`)
 5 court-order candidates (only S.No / rank / roll printed) appended to the CQ list (append + finish) at the S.No above
 their AIR; 3,619 → 3,624, 0 AIR mismatches. Base for placement = `read_knruhs_tg.py` output of the 13.11 final list.
+
+## Later-round merit lists, 2026-12-08 (each its own list; earlier rounds kept)
+- MP (`read_dme_mp.py`, auto-detects the "Second Round" title): "Revised Merit list of Registered Candidates ... Second
+  Round" (06.12.2026) → 'Second Round Merit List of Registered Candidates (Revised)', 5,160 rows (all 4,777 Round 1 rolls
+  + 383 new; same AIR for every common roll; Final Score = NEET + weightage on every row). The Second Round eligible list
+  (5,092) and the R1 upgrade / satisfied lists are subsets - not loaded.
+- Maharashtra (`read_cetcell_mh.py`): CAP Round 3 "Common Provisional State Merit List of NEET-PG-2026 For Maharashtra"
+  (05.12.2026) → 'PGM-CET CAP Round 3 Common Provisional State Merit List', 7,252 rows. New layout with a Sr.No. column
+  first (auto-detected). SML keeps the Round 1 numbering: 315 inserted candidates print SML 'n.k' → stored as n (ties
+  rule); 305 Round 1 numbers no longer listed; 7,242 − 305 + 315 = 7,252. Last row (SML 7015.1) is printed at the end,
+  stored as printed. "Provisional List of Registered Candidates" (no merit no.) is not a merit list - not loaded.
+- Jharkhand (`read_jceceb.py <pdf> --round N --stage provisional|final --published DATE [--compare earlier.pdf]`, new;
+  the Round 1 sm4_jh module is not in the repo): Round 3 Provisional State Merit List (07.12.2026) → 'Round 3
+  Provisional State Merit List', 353 rows; CML = Sl.No. 1..353, incentive arithmetic exact, category ranks contiguous.
+  All 346 rows of the (never loaded) Round 2 final list are in it. Not-eligible lists are skipped.
+- Himachal (`read_amru_hp.py`, auto-detects 3rd round): 3rd-round merit list (05.12) and its REVISED version (07.12,
+  notice -7958) → one list 'MD/MS/DNB 3rd Round Merit List' (load the revised file; it replaces the 05.12 one under the
+  same name). 16 columns: an extra NEET application no. column (shape-checked, never kept) + the incentive area column;
+  incentive % can be fractional (3.846) and the total is printed rounded half-up (0 mismatches after rounding). 841 rows.
+All four: 0 AIR mismatches at ingest (AIR printed on every row).

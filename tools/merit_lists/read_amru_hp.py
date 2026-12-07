@@ -44,22 +44,37 @@ def main():
     # 12.11.2026: 'Revised Final Merit list' (notice ...-7099) - same table, stored under the SAME list_name
     # 23.11.2026: 'Merit list 2nd Round MD/MS/DNB Counselling 2026' (notice ...-7312) - own list, 15 columns (an
     # extra service-incentive AREA column after the incentive %, dropped here)
-    if 'Merit list 2nd Round MD/MS/DNB Counselling 2026' in notice:
+    # 05.12.2026 'Merit list of 3rd Round ...' (notice ...-7955) and 07.12.2026 'Revised Merit list of 3rd Round ...'
+    # (notice ...-7958): own list 'MD/MS/DNB 3rd Round Merit List'; the revised file replaces the earlier one under
+    # the same list name (like the R1 revised final). Same 15-column layout as round 2. The university letterhead is
+    # an image on these files, so the notice number is checked instead.
+    if 'Revised Merit list of 3rd Round MD/MS/DNB Counselling 2026' in notice:
+        stage = 'round3_revised'
+    elif 'Merit list of 3rd Round MD/MS/DNB Counselling 2026' in notice:
+        stage = 'round3'
+    elif 'Merit list 2nd Round MD/MS/DNB Counselling 2026' in notice:
         stage = 'round2'
     else:
         stage = 'revised_final' if 'Revised Final Merit list of MD/MS/DNB 1st round' in notice else 'provisional'
-    for need in ('Atal Medical & Research University',
+    r3 = stage.startswith('round3')
+    for need in ('AMRU/(COE)-Admission-129/2026-27' if r3 else 'Atal Medical & Research University',
+                 'Merit list of 3rd Round MD/MS/DNB Counselling 2026' if r3 else
                  'Merit list 2nd Round MD/MS/DNB Counselling 2026' if stage == 'round2' else
                  'Revised Final Merit list of MD/MS/DNB 1st round' if stage == 'revised_final'
                  else 'Provisional Merit list of MD/MS/DNB 1st round'):
         if need not in notice:
             raise SystemExit('covering notice changed: missing ' + need)
-    if stage != 'round2' and not re.search(r'NEET PG-? ?2026', notice):   # the 2nd-round notice does not say it
+    if stage not in ('round2', 'round3', 'round3_revised') and not re.search(r'NEET PG-? ?2026', notice):   # the 2nd-round notice does not say it
         raise SystemExit('covering notice changed: missing NEET PG 2026')
     m = re.search(r'Dated:\s*(\d{2})\.(\d{2})\.(\d{4})', notice)
     published = f'{m.group(3)}-{m.group(2)}-{m.group(1)}' if m else ''
     t2 = ' '.join(d[1].get_text().split())
-    if stage == 'round2':
+    if r3:
+        want = ('Revised Merit list of MD/MS/DNB 3rd Round Counselling 2026-27', 'Released Date : 07-Dec-2026') \
+            if stage == 'round3_revised' else ('Merit list of MD/MS/DNB 3rd Round Counselling 2026-27', 'Released Date : 05-Dec-2026')
+        if not all(w in t2 for w in want):
+            raise SystemExit('page 2 title changed')
+    elif stage == 'round2':
         if 'Merit list of MD/MS/DNB 2nd Round Counselling 2026-27' not in t2 or '23-Nov-2026' not in t2:
             raise SystemExit('page 2 title changed')
     elif stage == 'revised_final':
@@ -76,7 +91,12 @@ def main():
             for r in tb.extract():
                 c = [' '.join((x or '').split()) for x in r]
                 area = None
-                if stage == 'round2' and len(c) == 15:
+                if r3 and len(c) == 16:
+                    # 3rd round adds a 'NEET APPLICATION No.' column after the AIR - never read (shape-checked only)
+                    app2 = c.pop(9)
+                    if INT.match(c[0]) and not re.fullmatch(r'(?i)PG26\d{6}', app2):
+                        raise SystemExit(f'p{p.number + 1}: NEET application no. column shape')
+                if stage in ('round2', 'round3', 'round3_revised') and len(c) == 15:
                     area = c.pop(11)          # service-incentive area (district) - not stored
                 if len(c) != 14:
                     raise SystemExit(f'p{p.number + 1}: table with {len(c)} columns')
@@ -87,7 +107,8 @@ def main():
                         head_seen = True
                     elif any(c[1:]) or not (c[0] == '' or 'Atal Medical' in c[0] or 'Provisional Merit' in c[0]
                                             or 'Final Merit' in c[0] or 'Released Date' in c[0] or 'Report Date' in c[0]
-                                            or 'Merit list of MD/MS/DNB 2nd Round' in c[0]):
+                                            or 'Merit list of MD/MS/DNB 2nd Round' in c[0]
+                                            or 'Merit list of MD/MS/DNB 3rd Round' in c[0]):
                         hint = c[0][:70] if re.search(r'Merit|Universit|Date|2026', c[0]) else f'<{len(c[0])} chars>'
                         raise SystemExit(f'p{p.number + 1}: unexpected non-data row ({sum(1 for x in c if x)} cells; '
                                          f'first: {hint})')
@@ -150,6 +171,10 @@ def main():
         'air_order_breaks_among_rows_without_incentive': air_breaks_no_inc,
         'score_definition': "'NEET Score + Service Incentive' as printed (merit basis); non-increasing along merit no.",
         'score_formula_neet_x_1_plus_incentive_pct_mismatch': formula_bad[:20],
+        'score_formula_mismatch_count': len(formula_bad),
+        # 3rd round: fractional incentive % (e.g. 3.846) and the total printed rounded half-up to a whole number
+        'score_formula_mismatch_after_half_up_rounding': [r['sr'] for r in recs if abs(r['total'] - r['neet'] * (1 + r['inc'] / 100)) > 0.01
+                                                          and abs(r['total'] - int(r['neet'] * (1 + r['inc'] / 100) + 0.5 + 1e-9)) > 0.01][:20],
         'service_incentive_yes': sum(1 for r in recs if r['inc_yes']),
         'incentive_pct_printed_as_zero_or_nil_word': zero_word,
         'categories': dict(collections.Counter(r['category'] for r in rows).most_common()),
@@ -159,7 +184,16 @@ def main():
         'nbems_check': 'not done locally (NBEMS file not on this Mac) - the ingest counts air_mismatch by roll',
     }
     list_name = 'MD/MS/DNB 1st Round Provisional Merit List'
-    if stage == 'round2':
+    if r3:
+        list_name = 'MD/MS/DNB 3rd Round Merit List'
+        notes = (("AMRU HP REVISED Merit list of MD/MS/DNB 3rd Round Counselling 2026-27 (notice 129/2026-27-7958, "
+                  "07.12.2026; system-generated), replaces the 3rd-round merit list of 05.12 (notice -7955) under the same "
+                  "list name. ") if stage == 'round3_revised' else
+                 "AMRU HP Merit list of MD/MS/DNB 3rd Round Counselling 2026-27 (notice 129/2026-27-7955, 05.12.2026). ") + (
+                 "One common merit list for all quotas; quota per row (HP Direct / In-service / Management / NRI). "
+                 "state_rank = merit no.; score = NEET score + service incentive; AIR printed for every row. Round 1 and "
+                 "Round 2 lists kept under their own names.")
+    elif stage == 'round2':
         list_name = 'MD/MS/DNB 2nd Round Merit List'
         notes = ("AMRU HP Merit list of MD/MS/DNB 2nd Round Counselling 2026-27 (notice 129/2026-27-7312, 23.11.2026; "
                  "system-generated). One common merit list for all quotas; quota per row (HP Direct / In-service / "
@@ -177,7 +211,8 @@ def main():
     obj = {'authority_code': 'amru_hp', 'list_name': list_name,
            'published_on': published, 'source_file_name': os.path.basename(path), 'notes': notes,
            'row_count': len(rows), 'checks': checks, 'rows': rows}
-    fp = os.path.join(out, 'amru_hp_r2.json' if stage == 'round2' else f'amru_hp_r1_{stage}.json')
+    fp = os.path.join(out, {'round2': 'amru_hp_r2.json', 'round3': 'amru_hp_r3_first.json',
+                            'round3_revised': 'amru_hp_r3_revised.json'}.get(stage, f'amru_hp_r1_{stage}.json'))
     with open(fp, 'w') as f:
         json.dump(obj, f, indent=1, ensure_ascii=False)
     print(fp)

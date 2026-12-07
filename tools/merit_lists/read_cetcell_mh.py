@@ -21,6 +21,9 @@ ROLL = re.compile(r'^2666\d{7}$')
 LAYOUTS = {
     'common': dict(sml=(0, 48), rank=(48, 100), score=(100, 145), roll=(145, 200), cat=(200, 300), nri=(300, 335),
                    skip=(335, 495), ctype=(495, 543), remark=(543, 600)),
+    # 05.12.2026 Round 3 list: an extra 'Sr.No.' column in front; SML can carry an insertion suffix ('3677.1')
+    'common_sr': dict(sr=(0, 45), sml=(45, 75), rank=(75, 115), score=(115, 150), roll=(150, 205), cat=(205, 300),
+                      nri=(300, 335), skip=(335, 495), ctype=(495, 543), remark=(543, 600)),
     'inservice': dict(sml=(0, 52), mark=(52, 75), rank=(75, 140), score=(140, 198), roll=(198, 265), cat=(265, 345),
                       skip=(345, 530), remark=(530, 600)),
 }
@@ -51,10 +54,18 @@ def main():
     d = fitz.open(path)
     title = ' '.join(d[0].get_text().split()[:60])
     kind = 'inservice' if 'In-Service Candidates' in title else 'common'
-    L = LAYOUTS[kind]
+    sr_col = kind == 'common' and 'Sr.No.' in title
+    L = LAYOUTS['common_sr' if sr_col else kind]
     m = re.search(r'Dated\s+(\d{2})/(\d{2})/(\d{4})', title)
     published = f'{m.group(3)}-{m.group(2)}-{m.group(1)}' if m else ''
-    nb = nbems()
+    # CAP Round 3 fresh list (05.12.2026): 'Common Provisional State Merit List of NEET-PG-2026 For Maharashtra'
+    round3 = kind == 'common' and 'NEET-PG-2026 For Maharashtra' in title and published >= '2026-12-01'
+    if sr_col and not round3:
+        raise SystemExit('Sr.No. layout on a list that is not the Round 3 list - check the title before loading')
+    try:
+        nb = nbems()
+    except FileNotFoundError:
+        nb = {}   # NBEMS file not on this Mac: the ingest counts air_mismatch by roll server-side
 
     recs, unparsed, no_sml = [], [], []
     text_rolls = 0
@@ -77,6 +88,15 @@ def main():
             r['cat'] = cell([w for w in band if w is not a], (L['roll'][0], L['cat'][1])) if kind == 'common' else r['cat']
             smls = re.findall(r'\d+', r['sml'])
             r['marks'] = ''.join(t for t in r['sml'].split() if not t.isdigit()) + r.get('mark', '')
+            r['sml_ins'] = False
+            if sr_col:
+                # SML printed as 'n' or 'n.k' (inserted after n) - stored as its whole-number base n (README: ties /
+                # insertions keep their base); the separate Sr.No. must be 1..n in print order (checked below)
+                ms = re.fullmatch(r'(\D*?)(\d+)(?:\.(\d+))?(\D*)', r['sml'].replace(' ', ''))
+                smls = [ms.group(2)] if ms else re.findall(r'\d+', r['sml'])
+                r['marks'] = (ms.group(1) + ms.group(4)) if ms else r['marks']
+                r['sml_ins'] = bool(ms and ms.group(3))
+                r['sr_n'] = int(r['sr']) if r['sr'].isdigit() else None
             if kind == 'inservice':
                 r['marks'] = r['mark']
                 r['aghoshit'] = '¥' in r['rank']
@@ -150,6 +170,11 @@ def main():
         neet.append({'roll': r['roll'], 'neet_score': num(r['score'])})
 
     kept = [r for r in recs if r['sml_n'] is not None]
+    sr_check = None
+    if sr_col:
+        sr_check = {'sr_no_1_to_n_in_print_order': [r.get('sr_n') for r in recs] == list(range(1, len(recs) + 1)),
+                    'sml_with_insertion_suffix': sum(1 for r in kept if r['sml_ins']),
+                    'sml_equals_sr_no': sum(1 for r in kept if r['sml_n'] == r.get('sr_n'))}
     order_breaks_score = sum(1 for a, b in zip(rows, rows[1:]) if b['score'] > a['score'])
     sr_seq = [r['state_rank'] for r in rows]
     order_breaks_sml = sum(1 for a, b in zip(sr_seq, sr_seq[1:]) if b != a + 1)
@@ -196,6 +221,12 @@ def main():
         'remarks_approx': dict(collections.Counter(r['remark'] for r in kept).most_common(25)),
         'remarks_note': 'remark cells wrap over 2-3 lines and can bleed into the neighbouring row band; counts are indicative only',
     }
+    if sr_col:
+        checks['sr_no_and_insertions'] = sr_check
+        checks['state_rank_note'] = ("SML printed as n.k for candidates inserted after SML n (e.g. 3677.1); stored as n, "
+                                     "so those state ranks repeat once - as published (README ties rule)")
+    if not nb:
+        checks['nbems_check'] = 'not done locally (NBEMS file not on this Mac) - the ingest counts air_mismatch by roll'
     if kind == 'common':
         checks['candidature_type'] = dict(collections.Counter(r['ctype'] for r in kept))
     else:
@@ -215,13 +246,25 @@ def main():
                                           'rows_not_equal_nbems_x_whole_pct': len(arith_bad), 'examples': arith_bad[:10]}
     short = 'inservice_provisional' if kind == 'inservice' else 'common_provisional'
     name = 'PGM-CET In-Service Provisional State Merit List' if kind == 'inservice' else 'PGM-CET Common Provisional State Merit List'
+    if round3:   # CAP Round 3 list is its own list (Round 1 list kept)
+        short, name = 'r3_common_provisional', 'PGM-CET CAP Round 3 Common Provisional State Merit List'
     obj = {'authority_code': 'cetcell_mh', 'list_name': name, 'published_on': published,
            'source_file_name': os.path.basename(path), 'rows': rows, 'checks': checks}
     fp = os.path.join(out, f'cetcell_mh_{short}.json')
     with open(fp, 'w') as f:
         json.dump(obj, f, indent=1, ensure_ascii=False)
     print(fp)
-    print(json.dumps(checks, indent=1, ensure_ascii=False))
+    # never print roll numbers: drop roll-bearing example lists from the console copy (kept in the JSON file)
+    shown = json.loads(json.dumps(checks))
+    for k in ('unparsed_examples', 'unknown_category_tokens', 'duplicate_rolls'):
+        shown[k] = len(shown.get(k) or [])
+    for k in ('not_found_rolls', 'mismatch_examples'):
+        shown['air'][k] = len(shown['air'].get(k) or [])
+    if isinstance(shown.get('neet_score_vs_nbems'), dict) and 'examples' in shown['neet_score_vs_nbems']:
+        shown['neet_score_vs_nbems']['examples'] = len(shown['neet_score_vs_nbems']['examples'])
+    if 'weighted_score_check' in shown:
+        shown['weighted_score_check']['examples'] = len(shown['weighted_score_check']['examples'])
+    print(json.dumps(shown, indent=1, ensure_ascii=False))
 
 
 if __name__ == '__main__':
