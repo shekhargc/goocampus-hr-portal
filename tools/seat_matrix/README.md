@@ -515,3 +515,31 @@ list's short names in MIN_NAMES. Quotas: Government Quota / Private Quota (categ
 Body "Kerala — Added seats (Phase 3) — State Counselling" (round_no 3, list_type `additional` — never read as a "seats
 left" vacancy list), new_in_round = seats; PDF stored = 2492 + 2493 merged. 2026: 186 seats / 154 rows / 11 colleges
 (151 on college × course lines already in Phase 1, 35 open new ones); 146 linked to a 2025 cut-off.
+
+## Rajasthan Round 3 (`rajasthan_round3.py`) — 2026-12-08
+    /usr/bin/python3 tools/seat_matrix/rajasthan_round3.py <mdms_r3.pdf> <diploma_dnb_r3.pdf> <round1_smraw.json> <cutoffs2025.json> <out.json>
+Body "Rajasthan — Round 3 — State Counselling" (authority `ruhs`, round_no 3, list_type vacancy). RUHS "Round - 3 Provisional
+Seat Matrix … 04.12.2026" (inbox 2484, 3 pages, MD/MS) + "Round-3 Provisional Seat Matrix for Post MBBS Diploma …" (inbox 2485,
+diploma + DNB, in-service), merged into one stored PDF. Round 2 layout; maps from rajasthan.py + NEW_COLLEGES from
+rajasthan_round2.py (ast). Colleges not in the 2025 cut-offs take their type from the page (p2 = Private Institute — Round 2
+stored JIET / Vyas State + Mgmt rows as Government). Checks: titles, S.No 1-32, every college group = its Total, every line,
+every column = the printed Total Seats row (p1 35 / p2 45 columns), p3 per course + split + totals, diploma rows + every
+column of the Total Seat row, DNB row. 2026: 1,591 seats / 568 rows / 45 colleges (Govt+Society+RUHS 101, private 1,432 —
+AI 513, State 720, Mgmt 199 — diploma 58, DNB 0); new_in_round 264 (above Round 1, incl. the 4 Round-2 colleges).
+
+## Haryana Round 3 (`haryana_round3.py`) — 2026-12-08
+    /usr/bin/python3 tools/seat_matrix/haryana_round3.py <matrix.pdf> <round1_smraw.json> <cutoffs2025.json> <out.json>
+Body "Haryana — Round 3 — State Counselling" (authority `dmer_hr`, round_no 3, list_type vacancy). "Tentative seat matrix for
+round-3 … as on 04-12-2026 5:30 PM" (inbox 2477, 6 pages). Same table and maps as haryana.py, but the print CLIPS long names:
+a name must equal a map key or be the clipped prefix of exactly one key (≥ 20 chars); 1-3 letters spilling into the next
+cell ("…Anaesthesiolog" | "y0", "…COLLEGE OF MEDI" | "CMD - …") are moved back. Every table row must be heading or data.
+No grand total is printed: checks = every line's categories = its Total, and an independent text-layer re-add (223 lines ×
+46 cells, sum 614 = 2 × 307). 2026: 307 seats / 259 rows / 21 colleges (MD/MS 283, Post-MBBS DNB + diploma 24); new_in_round 0.
+
+## Uttarakhand Round 3 (`uttarakhand_round3.py`) — 2026-12-08
+    /usr/bin/python3 tools/seat_matrix/uttarakhand_round3.py <aiq.pdf> <state.pdf> <nri.pdf> <round1_smraw.json> <cutoffs2025.json> <out.json>
+Body "Uttarakhand — Round 3 — State Counselling" (authority `hnbumu`, round_no 3, list_type vacancy) = the Vacant seats of the
+HNBUMU Round-III (Tentative) matrices (inbox 2511 All India-Open 174 = 67 + 94 + 13, 2512 State Quota — ONLY GMC Haldwani,
+roster 1-41, 2513 NRI 19 = 16 + 3; made 06.12.2026, no printed date). Checks the Round-III titles, then runs uttarakhand.py
+(all its checks) and keeps its vacant output. 2026: 77 vacant seats / 54 rows / 4 colleges (All India-Open 50, State 15,
+NRI 12); full Round-III matrix 234 = 174 + 41 + 19, nothing above Round 1 (new_in_round 0).
