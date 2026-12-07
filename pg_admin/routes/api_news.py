@@ -626,12 +626,15 @@ def counselling_status(conn, code, today=None, headings=None):
     # ON HOLD (2026-11-18, MCC Round 2 result stayed by the Madras High Court): a calendar step whose label says
     # "on hold" is flagged explicitly — on_hold + hold_reason on the step, the round and next_deadline, and the
     # headline says so — so the website keys off a flag, not words. Reason = text in brackets, else the note.
-    holds = {}
+    holds, hold_start = {}, {}     # hold_start: earliest held step's start per round
     for r in rows:
         lab = r.get('label') or ''
         if 'on hold' in lab.lower():
             m = re.search(r'\(([^)]+)\)', lab)
             holds[(r['round'] or '', r['event'])] = (m.group(1) if m else (r.get('note') or '')[:80]).strip()
+            k0 = r['round'] or ''
+            if r.get('start_date') and (k0 not in hold_start or r['start_date'] < hold_start[k0]):
+                hold_start[k0] = r['start_date']
     for r in rows:
         if r['event'] not in STEP_ORDER:
             continue
@@ -699,6 +702,10 @@ def counselling_status(conn, code, today=None, headings=None):
                 # result list loaded on the portal → 'provisional' | 'final' (website: "Provisional result out")
                 'result_status': (published.get(rnd) or 'provisional') if by_list else None}
         rh = next((holds[k] for k in holds if k[0] == rnd and k[1] != ev), None)
+        # only steps from the first held step onward wait on it — Punjab R3 registration (2–10 Dec, firm) read
+        # "Revised dates awaited" because later steps were on hold (website 2026-12-07)
+        if rh and rnd in hold_start and v['start'] < hold_start[rnd]:
+            rh = None
         item['subject_to_hold'] = rh if (rh and not item['on_hold'] and st != 'done') else None
         rounds.setdefault(rnd, []).append(item)
         flat.append(item)
@@ -769,7 +776,7 @@ def counselling_status(conn, code, today=None, headings=None):
                                                          for j in flat)), None)
     if hold:
         rest = next((j for j in flat if j['round'] == hold['round'] and j['status'] in ('live', 'upcoming')
-                     and not j['on_hold']), None)
+                     and not j['on_hold'] and j.get('subject_to_hold')), None)
         headline = f"{hold['round'] + ' ' if hold['round'] else ''}{hold['label'].lower()} on hold" + (
             f" ({hold['hold_reason']})" if hold['hold_reason'] else '')
         if rest:
