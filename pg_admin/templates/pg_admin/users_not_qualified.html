@@ -14,7 +14,7 @@
 
   <div style="display:flex;flex-wrap:wrap;gap:0.8rem;align-items:center;background:{{ '#f0fdf4' if gate_on else '#f8fafc' }};border:1px solid {{ '#bbf7d0' if gate_on else 'var(--gray-200)' }};border-radius:10px;padding:0.7rem 1rem;margin:0 0 1rem;font-size:0.84rem;">
     <div style="flex:1;min-width:280px;"><b>Rank + score + NEET scorecard rule: {{ 'ON since ' ~ gate_on.strftime('%d %b %Y, %I:%M %p') if gate_on else 'OFF' }}</b>
-      <div style="color:var(--gray-500);font-size:0.78rem;">When ON: new sign-ups and doctors with no rank &amp; no score must enter name, rank and score. Every not-qualified doctor is asked ONCE (optional) to upload the NEET-PG scorecard; Upload or "Later" ends the ask. Never blocks the dashboard. Qualified doctors are never asked. {{ uploaded }} scorecard{{ '' if uploaded == 1 else 's' }} uploaded in this list.</div></div>
+      <div style="color:var(--gray-500);font-size:0.78rem;">When ON: new sign-ups and doctors with no rank &amp; no score must enter name, rank and score. Every not-qualified doctor is asked ONCE (optional) to upload the NEET-PG scorecard; Upload or "Later" ends the ask. Never blocks the dashboard. Qualified doctors are never asked. {{ uploaded }} scorecard{{ '' if uploaded == 1 else 's' }} uploaded in this list. "Rank/score pop-up" = the compulsory name/rank/score pop-up (seen / closed counts recorded from 7 Dec 2026).</div></div>
     {% if is_admin %}<form method="post" action="/admin/pg/users/scorecard-switch" onsubmit="return confirm('{{ 'Turn the rule OFF?' if gate_on else 'Turn the rule ON? Doctors with no rank/score will have to fill them at their next login.' }}')">
       <input type="hidden" name="on" value="{{ '0' if gate_on else '1' }}">
       <button style="background:{{ '#b91c1c' if gate_on else '#166534' }};color:#fff;border:0;padding:0.45rem 1rem;border-radius:8px;font-weight:700;cursor:pointer;">{{ 'Turn OFF' if gate_on else 'Turn ON' }}</button></form>{% endif %}
@@ -39,7 +39,7 @@
         {% set th = 'padding:0.5rem 0.8rem;font-weight:700;color:var(--navy);font-size:0.68rem;text-transform:uppercase;border-bottom:2px solid var(--gray-200);background:var(--gray-50);text-align:left;white-space:nowrap;' %}
         <th style="{{ th }}width:46px;">#</th><th style="{{ th }}">Doctor</th><th style="{{ th }}">Type</th>
         <th style="{{ th }}">NEET status</th><th style="{{ th }}">Last active (IST)</th><th style="{{ th }}">Logins</th>
-        <th style="{{ th }}">Registered</th><th style="{{ th }}">Follow-up</th><th style="{{ th }}">Profile pop-up</th><th style="{{ th }}">Scorecard</th>
+        <th style="{{ th }}">Registered</th><th style="{{ th }}">Follow-up</th><th style="{{ th }}" title="The mandatory name / rank / score pop-up">Rank/score pop-up</th><th style="{{ th }}" title="The optional speciality / guidance pop-up">Profile pop-up</th><th style="{{ th }}">Scorecard</th>
       </tr></thead>
       <tbody>
       {% for r in rows %}
@@ -58,11 +58,12 @@
         <td style="{{ td }}">{{ r.logins or 0 }}</td>
         <td style="{{ td }}white-space:nowrap;">{{ r.reg_ist.strftime('%d %b %Y') if r.reg_ist else '' }}</td>
         <td style="{{ td }}font-size:0.78rem;">{{ r.fu_status or '—' }}</td>
+        <td style="{{ td }}font-size:0.78rem;white-space:nowrap;{{ 'color:#166534;font-weight:700;' if (r.neet_pg_rank or 0) > 0 else ('color:#b45309;' if r.profile_popup_shown_n else 'color:var(--gray-500);') }}">{% if (r.neet_pg_rank or 0) > 0 %}Filled{% if r.profile_popup_shown_n %} · seen {{ r.profile_popup_shown_n }}×{% endif %}{% else %}{{ r.rs_popup }}{% endif %}</td>
         <td style="{{ td }}font-size:0.78rem;white-space:nowrap;{{ 'color:#166534;font-weight:700;' if r.nudge == 'Completed' else 'color:var(--gray-500);' }}">{{ r.nudge }}</td>
         <td style="{{ td }}font-size:0.78rem;white-space:nowrap;">{% if r.neet_scorecard_key %}<a href="/admin/pg/users/{{ r.id }}/scorecard" target="_blank" style="color:#166534;font-weight:700;">✓ View</a>{% elif r.neet_scorecard_ask_action == 'later' %}<span style="color:#b45309;">Skipped (Later)</span>{% else %}<span style="color:var(--gray-400);">—</span>{% endif %}</td>
       </tr>
       {% else %}
-      <tr><td colspan="10" style="padding:2rem;text-align:center;color:var(--gray-400);">No doctors match this filter.</td></tr>
+      <tr><td colspan="11" style="padding:2rem;text-align:center;color:var(--gray-400);">No doctors match this filter.</td></tr>
       {% endfor %}
       </tbody>
     </table>
