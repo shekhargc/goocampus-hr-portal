@@ -30,7 +30,7 @@ INT = re.compile(r'^\d+$')
 SUBS = {'FF': 'FF', 'PWD': 'PwD', 'PwD': 'PwD', 'MSP': 'MSP', 'ESM': 'ESM', 'TELUGU': 'TELUGU'}
 ACAT = re.compile(r'^(GEN|GENERAL|OBC|MBC|SC|ST|EBC|BCM|BT|EWS)(/(FF|PWD|PwD|MSP|ESM|TELUGU))?$')
 CAT = re.compile(r'^([UA])(GE|OB|MB|SC|ST|EB|BM|BT|EW)(/(FF|PWD|PwD|MSP|ESM|TELUGU))?$')
-STATUS = {'FRESH', 'UPGRADED', 'RETAINED', 'SAME', 'ALLOTTED'}
+STATUS = {'FRESH', 'UPGRADED', 'RETAINED', 'SAME', 'ALLOTTED', 'TRANSFER'}   # TRANSFER: Round 2 (05.12.2026)
 QUOTA = {'GOVERNMENT QUOTA': ('Government Quota', 'GQ'), 'MANAGEMENT QUOTA': ('Management Quota', 'MQ'),
          'MANAGEMENT QUOTA (TELUGU MINORITY)': ('Management Quota-Telugu Minority', 'MQ')}
 COLLEGES = {   # printed -> name as printed (resolved by the portal name memory); listed so a new college stops the run
