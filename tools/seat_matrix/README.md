@@ -486,3 +486,19 @@ printed), private 648 (UR / Muslim or Sikh minority / NRI). 1,148 seats, 58 coll
 Body "Arunachal Pradesh — State Counselling": DMETR advertisement 16.10.2026, TRIHMS 13 seats (11 MD/MS State Quota, 200-point
 roster so no category split; Post-MBBS DNB Emergency Medicine 1 + Diploma Ophthalmology 1, in-service). The 27 Nov Round 2
 notice counts FLOAT seats as vacant (virtual vacancy) → not loaded (founder rule: clear vacancy lists only).
+
+## Madhya Pradesh Round 2 vacancies (`madhya_pradesh_round2.py`)
+    /usr/bin/python3 tools/seat_matrix/madhya_pradesh_round2.py <govt.pdf> <private.pdf> <round1_rows.json> <cutoffs2025.json> <out.json>
+Body "Madhya Pradesh — Round 2 — State Counselling" (authority `dme_mp`, round_no 2, list_type vacancy; the Round 1 body
+is never touched). Source: DME MP "VACANCIES IN GOVT / PRIVATE (MD/MS/DNB/POST MBBS PG DIP. Courses) FOR SECOND ROUND …
+(Date- 05-12-2026) - Final" (inbox 2506 + 2507, merged into one stored file; the combined 04-12-2026 list, inbox 2508,
+was provisional — same totals — and is not loaded). One database-export line per institute × subject: TOTAL_SEATS,
+REMAINING_SEATS + 31 category columns. Stored = REMAINING per category: govt INST → State Quota, IN → In-service Quota
+(district hospital POSTDIP / POSTDNB → Diploma Quota / DNB Quota, all in the IN columns, as Round 1); private NON_INST →
+State Quota (Non-Institutional), INST → State Quota (Institutional), IN → In-service Quota (Institutional), NRI → NRI
+Quota; HC → "-PwD". SUBJECTS / DIPLOMA / HOSPITALS come from madhya_pradesh.py. new_in_round = TOTAL_SEATS − Round 1
+seats of the same college + course (round1_rows.json = seatmatrix-dump smraw= of the Round 1 body). Checks: title + 40
+headings per page, categories = REMAINING per line, every column = printed Total, line counts, new seats per college =
+the "*NN New Seats Added in …" footnotes. 2026: Govt 228 lines, 834 seats, 580 vacant (78 new); Private 223 lines,
+1,627 seats, 1,351 vacant (214 new) = 1,931 vacancies (State 393, In-service 167, Diploma 19, DNB 1, Non-Inst 651,
+Inst 239, In-service Inst 233, NRI 228), 292 new_in_round. All 2,169 Round 1 seats are on the Round 2 lines.
