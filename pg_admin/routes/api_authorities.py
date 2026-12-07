@@ -60,7 +60,10 @@ def _news_match_sql(authority):
     """(where, params) selecting published news for this authority."""
     if authority['kind'] == 'central':
         return "scope='all_india'", []
-    return "scope='state' AND LOWER(TRIM(state))=LOWER(TRIM(?))", [authority['state']]
+    # '&' vs 'and' (authority "Jammu & Kashmir", news saved as canonical "Jammu and Kashmir") — the J&K page showed
+    # no news at all until 2026-12-07.
+    return ("scope='state' AND REPLACE(LOWER(TRIM(state)),'&','and')=REPLACE(LOWER(TRIM(?)),'&','and')",
+            [authority['state']])
 
 
 def _seat_matrix_for(conn, authority):
