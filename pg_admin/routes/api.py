@@ -1550,7 +1550,9 @@ def _guidance_state(conn, row, locked):
 
 def api_pg_guidance_nudge():
     """POST /api/pg/guidance-nudge {event: 'shown'|'later'} — the website reports the "complete your profile for
-    college offers" pop-up was displayed / closed with Later. Auth like /api/pg/profile. (founder 2026-12-04)"""
+    college offers" pop-up was displayed / closed with Later. Auth like /api/pg/profile. (founder 2026-12-04)
+    Also {event: 'profile_shown'|'profile_closed'} — the MANDATORY name/state/rank/score pop-up was displayed /
+    closed with × (founder 2026-12-07, so the team sees who saw it and left)."""
     if not _authorized():
         return jsonify({'ok': False, 'error': 'unauthorized'}), 401
     token = _bearer_token()

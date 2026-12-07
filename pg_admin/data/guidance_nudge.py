@@ -53,7 +53,13 @@ def ensure_cols(conn):
                          ('guidance_nudge_last_shown_at', 'TIMESTAMP'),
                          ('guidance_nudge_last_action', "TEXT DEFAULT ''"),
                          ('guidance_nudge_later_n', 'INTEGER DEFAULT 0'),
-                         ('guidance_nudge_done_at', 'TIMESTAMP')):
+                         ('guidance_nudge_done_at', 'TIMESTAMP'),
+                         # the MANDATORY name/state/rank/score profile pop-up (founder 2026-12-07: track who saw it)
+                         ('profile_popup_shown_n', 'INTEGER DEFAULT 0'),
+                         ('profile_popup_first_shown_at', 'TIMESTAMP'),
+                         ('profile_popup_last_shown_at', 'TIMESTAMP'),
+                         ('profile_popup_closed_n', 'INTEGER DEFAULT 0'),
+                         ('profile_popup_last_action', "TEXT DEFAULT ''")):
             conn.execute(f"ALTER TABLE pg_users ADD COLUMN IF NOT EXISTS {col} {ddl}")
         conn.commit()
         _READY['done'] = True
@@ -139,8 +145,17 @@ def state(conn, row, locked=False):
 
 
 def record(conn, user_id, event):
-    """'shown' (pop-up displayed) | 'later' (closed without completing). Returns True if saved."""
-    if event == 'shown':
+    """'shown' (pop-up displayed) | 'later' (closed without completing) — the guidance pop-up.
+    'profile_shown' | 'profile_closed' — the mandatory name/state/rank/score profile pop-up (founder 2026-12-07).
+    Returns True if saved."""
+    if event == 'profile_shown':
+        sql = ("UPDATE pg_users SET profile_popup_shown_n = COALESCE(profile_popup_shown_n,0) + 1, "
+               "profile_popup_first_shown_at = COALESCE(profile_popup_first_shown_at, CURRENT_TIMESTAMP), "
+               "profile_popup_last_shown_at = CURRENT_TIMESTAMP, profile_popup_last_action = 'shown' WHERE id = ?")
+    elif event == 'profile_closed':
+        sql = ("UPDATE pg_users SET profile_popup_closed_n = COALESCE(profile_popup_closed_n,0) + 1, "
+               "profile_popup_last_action = 'closed' WHERE id = ?")
+    elif event == 'shown':
         sql = ("UPDATE pg_users SET guidance_nudge_shown_n = COALESCE(guidance_nudge_shown_n,0) + 1, "
                "guidance_nudge_last_shown_at = CURRENT_TIMESTAMP, guidance_nudge_last_action = 'shown' "
                "WHERE id = ? AND guidance_nudge_done_at IS NULL")
@@ -181,3 +196,13 @@ def label(row):
         return 'Not shown yet'
     later = int(row.get('guidance_nudge_later_n') or 0)
     return f"Shown {n}×" + (f", Later {later}×" if later else '')
+
+
+def profile_popup_label(row):
+    """Team-facing one-liner for the mandatory rank/score pop-up (Not qualified tab / Excel)."""
+    row = row or {}
+    n = int(row.get('profile_popup_shown_n') or 0)
+    if not n:
+        return 'Not shown yet'
+    closed = int(row.get('profile_popup_closed_n') or 0)
+    return f"Shown {n}×" + (f", closed {closed}×" if closed else '')

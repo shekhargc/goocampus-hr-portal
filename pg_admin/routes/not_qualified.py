@@ -56,6 +56,7 @@ def _rows(conn, args):
         conds.append("(u.name ILIKE ? OR u.mobile ILIKE ? OR u.email ILIKE ?)"); params += [f'%{q}%'] * 3
     sql = (f"SELECT u.id, u.name, u.mobile, u.email, u.state, u.neet_pg_score, u.neet_pg_rank, u.home_state_rank, "
            f"u.guidance_nudge_done_at, u.guidance_nudge_shown_n, u.guidance_nudge_later_n, "
+           f"u.profile_popup_shown_n, u.profile_popup_closed_n, u.profile_popup_first_shown_at, "
            f"u.neet_scorecard_key, u.neet_scorecard_at, u.score_gate_at, u.neet_scorecard_ask_action, "
            f"u.created_at, {cat} AS doc_type, ll.last_login, COALESCE(ll.logins,0) AS logins, ch.last_change, "
            f"ev.last_event, {last} AS last_active FROM pg_users u {_ACT} WHERE {' AND '.join(conds)} "
@@ -86,7 +87,7 @@ def _extra(r, cut):
         what = ('Updated profile' if la == r.get('last_change') else
                 'Logged in' if la == r.get('last_login') else 'Used the dashboard')
     from pg_admin.data import guidance_nudge as GN
-    return {'nudge': GN.label(r), 'qual_text': qual, 'last_ist': _ist(la), 'last_what': what, 'reg_ist': _ist(r.get('created_at')),
+    return {'nudge': GN.label(r), 'rs_popup': GN.profile_popup_label(r), 'qual_text': qual, 'last_ist': _ist(la), 'last_what': what, 'reg_ist': _ist(r.get('created_at')),
             'mobile10': _m10(r.get('mobile'))}
 
 
@@ -156,7 +157,7 @@ def _excel(rows):
     ws.title = 'Not qualified'
     ws.append(['S.No', 'Doctor', 'Mobile', 'Email', 'Type', 'Home state', 'NEET status', 'Score', 'AIR',
                'Home-state rank', 'Last active (IST)', 'Last activity', 'Logins', 'Registered (IST)', 'Follow-up status',
-               'Profile pop-up', 'NEET scorecard'])
+               'Rank/score pop-up', 'Profile pop-up', 'NEET scorecard'])
     for c in ws[1]:
         c.font, c.fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1E3A5F')
     ws.freeze_panes = 'C2'
@@ -166,10 +167,10 @@ def _excel(rows):
             _CATEGORY_LABELS.get(r['doc_type'], r['doc_type'] or ''), r['state'] or '', r['qual_text'],
             r['neet_pg_score'] or '', r['neet_pg_rank'] or '', r['home_state_rank'] or '',
             r['last_ist'].strftime('%d-%b-%Y %H:%M') if r['last_ist'] else 'Never logged in', r['last_what'],
-            r['logins'] or 0, r['reg_ist'].strftime('%d-%b-%Y %H:%M') if r['reg_ist'] else '', r['fu_status'], r['nudge'],
+            r['logins'] or 0, r['reg_ist'].strftime('%d-%b-%Y %H:%M') if r['reg_ist'] else '', r['fu_status'], r['rs_popup'], r['nudge'],
             ('Uploaded ' + _ist(r['neet_scorecard_at']).strftime('%d-%b-%Y')) if r.get('neet_scorecard_key') and r.get('neet_scorecard_at')
             else ('Uploaded' if r.get('neet_scorecard_key') else ('Skipped (Later)' if r.get('neet_scorecard_ask_action') == 'later' else '')))])
-    for col, w in zip('ABCDEFGHIJKLMNOPQ', (6, 28, 15, 28, 10, 16, 22, 8, 10, 12, 18, 18, 8, 18, 16, 18, 16)):
+    for col, w in zip('ABCDEFGHIJKLMNOPQR', (6, 28, 15, 28, 10, 16, 22, 8, 10, 12, 18, 18, 8, 18, 16, 18, 18, 16)):
         ws.column_dimensions[col].width = w
     buf = io.BytesIO()
     wb.save(buf)
