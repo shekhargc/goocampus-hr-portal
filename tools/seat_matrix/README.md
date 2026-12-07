@@ -502,3 +502,16 @@ headings per page, categories = REMAINING per line, every column = printed Total
 the "*NN New Seats Added in …" footnotes. 2026: Govt 228 lines, 834 seats, 580 vacant (78 new); Private 223 lines,
 1,627 seats, 1,351 vacant (214 new) = 1,931 vacancies (State 393, In-service 167, Diploma 19, DNB 1, Non-Inst 651,
 Inst 239, In-service Inst 233, NRI 228), 292 new_in_round. All 2,169 Round 1 seats are on the Round 2 lines.
+
+## Kerala Phase 3 newly added seats (`kerala_added_p3.py`) — 2026-12-08
+    /usr/bin/python3 tools/seat_matrix/kerala_added_p3.py <category_2492.pdf> <minority_2493.pdf> <cutoffs2025.json> <out.json>
+CEE Kerala REVISED lists (both pinned by SHA-256): inbox 2492 "Category-wise … Newly Added Seats (Available from Third Phase
+Onward)" — the GO annexure layout (Government 8 / SF Non Minority 66 / SF Minority 65, each group's Summary checked) — and
+inbox 2493 "Minority and NRI Quota Seats in Self Financing Medical Colleges (Newly Added)" (Minority 21, NRI (Minority) 0,
+NRI (Open) 26 = GRAND TOTAL 47). Earlier versions 2452 / 2453 (Sree Narayana instead of Sree Gokulam) superseded, never
+loaded. COLLEGES / COURSES / FAMILY / cat_match executed from kerala.py (+ "M D Anatomy[AT]" → MD/MS - Anatomy); minority
+list's short names in MIN_NAMES. Quotas: Government Quota / Private Quota (categories as printed), Private Quota - Minority
+(category = the college's one 2025 minority code: MES MM, Jubilee + MOSC AC), NRI Quota (NR), NRI Quota - Minority.
+Body "Kerala — Added seats (Phase 3) — State Counselling" (round_no 3, list_type `additional` — never read as a "seats
+left" vacancy list), new_in_round = seats; PDF stored = 2492 + 2493 merged. 2026: 186 seats / 154 rows / 11 colleges
+(151 on college × course lines already in Phase 1, 35 open new ones); 146 linked to a 2025 cut-off.
