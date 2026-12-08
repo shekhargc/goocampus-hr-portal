@@ -43,6 +43,11 @@ ROUTE_INFO = {
     'uae': {'gp': ('General practitioner (MBBS)', 'MBBS + internship, then at least 2 years of clinical experience after internship.'),
             'specialist': ('Specialist (Indian MD / MS / DNB)', 'Indian MD / MS / DNB with at least 3 years of experience after your PG.'),
             'residency': ('Residency training in the UAE', 'Enter a UAE residency programme through the EMREE entry exam.')},
+    # 2026-12-08, official sources (SCFHS / AMC / Medical Board) — research files in ~/goocampus-intl-backups/
+    'saudi': {'gp': ('General practitioner (MBBS)', 'MBBS + internship and at least 1 year of clinical experience; you sit the Saudi Medical Licensure Exam (SMLE).'),
+              'specialist': ('Specialist (Indian MD / MS / DNB)', 'SCFHS classifies your PG degree: usually as Registrar, after 2 years of experience after PG and a written assessment.')},
+    'australia': {'gp': ('Standard pathway (MBBS)', 'Pass the AMC MCQ, then the AMC clinical exam or workplace-based assessment, then 12 months of supervised practice.'),
+                  'specialist': ('Specialist pathway (MD / MS / DNB)', 'Your specialist college compares your PG training with Australian standards; then 3–24 months of supervised practice.')},
 }
 # currency the country's fees are in; USD fees are converted only where the currency is officially pegged
 COUNTRY_CURRENCY = {'uae': 'AED', 'saudi': 'SAR', 'australia': 'AUD'}
@@ -56,7 +61,9 @@ TIMELINES = [('6m', 'Within 6 months', 6), ('1y', 'In about 1 year', 12), ('18m'
              ('2y', 'In about 2 years', 24), ('3y', 'In 3 years or more', 36), ('unsure', 'Not sure yet', None)]
 # experience the route needs before applying (UAE PQR: GP 2 years after internship; Indian MD/MS/DNB 3 years after PG)
 REQ_EXP_YEARS = {'gp': 2, 'specialist': 3, 'residency': 0}
-COUNTRY_REQ_EXP = {'uae': REQ_EXP_YEARS}      # other countries: filled from official rules (default: none required)
+COUNTRY_REQ_EXP = {'uae': REQ_EXP_YEARS,
+                   'saudi': {'gp': 1, 'specialist': 2},       # SCFHS: GP 12 months' experience; Registrar 2 yrs post-PG
+                   'australia': {'gp': 0, 'specialist': 0}}   # AMC / college pathways: no fixed experience before applying
 REG_SHORT = {'dha': 'DHA', 'doh': 'DoH', 'sha': 'SHA', 'mohap': 'MOHAP', 'scfhs': 'SCFHS', 'amc': 'AMC', 'ahpra': 'Ahpra'}
 USD_TO_AED = 3.6725          # UAE dirham's official peg to the US dollar (for the approximate total only)
 _READY = {'done': False}
