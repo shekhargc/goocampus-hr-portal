@@ -831,7 +831,10 @@ def counselling_status(conn, code, today=None, headings=None):
     # all passed with just registration / verification, or only Round 1-2 out, is NOT the end of
     # counselling (2026-10-22: AP/Goa/KEA/Kerala/TN showed "Counselling completed" before Round 1)
     alloc = [i for i in flat if i['step'] in ROUND_STEPS and i['round']]
-    final = any(i['round'] in FINAL_ROUNDS for i in alloc)
+    # ...and that final round's allotment is out (result step done / list loaded): NTRUHS Mop-up read "All scheduled
+    # rounds completed" once in-service web options closed, with the mop-up allotment still to come (audit 2026-12-08)
+    final = any(i['round'] in FINAL_ROUNDS and (i['round'] in published or any(
+        j['round'] == i['round'] and j['step'] == 'result' and j['status'] == 'done' for j in flat)) for i in alloc)
     status = 'completed' if done == len(flat) and final else 'in_progress'
     if not (current or nxt):
         if status == 'completed':
