@@ -601,7 +601,10 @@ def add_template(code, st):
             # Assam / Goa / Punjab showed "Round 1 · live" while Round 2 registration was open)
             later_started = any(o['status'] in ('live', 'done') for k2, o in have.items()
                                 if rorder.get(k2, 50) > rorder.get(rnd, 50))
-            done_but_waiting = (cur['status'] == 'done' and not later_started
+            # ...nor once its result / reporting is done: an undated earlier step (Arunachal R2 "choice filling" — a
+            # one-day hybrid round) was never going to get a date, yet made the round "live" again (audit 2026-12-08)
+            allotted = any(i['step'] in ('result', 'reporting') and i['status'] == 'done' for i in steps)
+            done_but_waiting = (cur['status'] == 'done' and not later_started and not allotted
                                 and any(i['status'] == 'awaited' for i in steps))
             rounds.append({**cur, 'steps': steps, 'status': 'live' if done_but_waiting else cur['status']})
         else:
