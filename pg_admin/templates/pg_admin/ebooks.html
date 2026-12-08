@@ -29,9 +29,15 @@
       </div>
       <label class="eb-sub" style="flex:1;min-width:240px;">Pilot mobile numbers (one per line or comma-separated)<br>
         <textarea class="eb-in" name="pilots" style="width:100%;min-height:70px;">{{ intl_pilots|join('\n') }}</textarea></label>
+      <div>
+        <div class="eb-sub" style="font-weight:700;">Portfolio (India + International)</div>
+        <label style="display:block;"><input type="radio" name="portfolio_mode" value="pilot" {{ 'checked' if pf_mode == 'pilot' }}> Only pilot numbers</label>
+        <label style="display:block;"><input type="radio" name="portfolio_mode" value="all" {{ 'checked' if pf_mode == 'all' }}> Every doctor</label>
+        <label style="display:block;"><input type="radio" name="portfolio_mode" value="off" {{ 'checked' if pf_mode == 'off' }}> Nobody</label>
+      </div>
       <div><button class="eb-btn">Save</button></div>
     </form>
-    <div class="eb-sub" style="margin-top:0.4rem;">Pilot numbers also see books not yet switched on (so you can check them first). Everyone else sees no International section at all until this is set to Everyone.</div>
+    <div class="eb-sub" style="margin-top:0.4rem;">The Portfolio is the doctor's personal portfolio manager (also for PG residents after counselling); it has its own switch so it can open to every doctor while the International pathways stay in pilot. Pilot numbers also see books not yet switched on (so you can check them first). Everyone else sees no International section at all until this is set to Everyone.</div>
   </div>
 
   <div class="eb-card">

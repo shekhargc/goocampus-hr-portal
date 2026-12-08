@@ -112,6 +112,47 @@ PORTFOLIO = [
         {'key': 'title', 'label': 'Award', 'type': 'text', 'required': True},
         {'key': 'by', 'label': 'Given by', 'type': 'text'}, {'key': 'year', 'label': 'Year', 'type': 'year'}]},
 ]
+for _s in PORTFOLIO:
+    _s.setdefault('group', 'core')
+# founder 2026-12-08: one common Portfolio for every doctor (India + International) — a PG resident uses it as their
+# personal portfolio manager after counselling; pathway groups add only what that pathway needs.
+PORTFOLIO += [
+    {'key': 'thesis', 'label': 'PG thesis', 'group': 'pg_residency', 'fields': [
+        {'key': 'title', 'label': 'Thesis title', 'type': 'text', 'required': True},
+        {'key': 'guide', 'label': 'Guide', 'type': 'text'},
+        {'key': 'department', 'label': 'Department', 'type': 'text'},
+        {'key': 'status', 'label': 'Status', 'type': 'select', 'options': ['Topic chosen', 'Protocol approved', 'Data collection', 'Writing', 'Submitted', 'Accepted']},
+        {'key': 'submitted', 'label': 'Submitted', 'type': 'month'},
+        {'key': 'note', 'label': 'Notes', 'type': 'textarea'}]},
+    {'key': 'rotations', 'label': 'Postings & rotations', 'group': 'pg_residency', 'fields': [
+        {'key': 'department', 'label': 'Department / unit', 'type': 'text', 'required': True},
+        {'key': 'hospital', 'label': 'Hospital', 'type': 'text'},
+        {'key': 'from', 'label': 'From', 'type': 'month', 'required': True},
+        {'key': 'to', 'label': 'To (blank = current)', 'type': 'month'},
+        {'key': 'note', 'label': 'What you did / learned', 'type': 'textarea'}]},
+    {'key': 'presentations', 'label': 'Academic presentations', 'group': 'pg_residency', 'fields': [
+        {'key': 'kind', 'label': 'Type', 'type': 'select', 'options': ['Journal club', 'Seminar', 'Case presentation', 'Grand round', 'Other'], 'required': True},
+        {'key': 'title', 'label': 'Topic', 'type': 'text', 'required': True},
+        {'key': 'date', 'label': 'Date', 'type': 'month'}]},
+    {'key': 'teaching', 'label': 'Teaching', 'group': 'pg_residency', 'fields': [
+        {'key': 'topic', 'label': 'Topic', 'type': 'text', 'required': True},
+        {'key': 'audience', 'label': 'Taught', 'type': 'select', 'options': ['MBBS students', 'Interns', 'Nurses', 'Junior residents', 'Other']},
+        {'key': 'date', 'label': 'Date', 'type': 'month'}]},
+    {'key': 'referees', 'label': 'Referees', 'group': 'international', 'pathways': ['uae', 'saudi', 'australia'], 'fields': [
+        {'key': 'name', 'label': 'Name', 'type': 'text', 'required': True},
+        {'key': 'designation', 'label': 'Designation', 'type': 'text'},
+        {'key': 'hospital', 'label': 'Hospital', 'type': 'text'},
+        {'key': 'relation', 'label': 'How they know you', 'type': 'select', 'options': ['Head of department', 'Supervisor', 'Consultant', 'Colleague', 'Other']},
+        {'key': 'email', 'label': 'Email', 'type': 'text'},
+        {'key': 'phone', 'label': 'Phone', 'type': 'text'}]},
+    {'key': 'verification', 'label': 'Document verification', 'group': 'international', 'pathways': ['uae', 'saudi', 'australia'], 'fields': [
+        {'key': 'body', 'label': 'Verified by', 'type': 'select', 'options': ['DataFlow', 'EPIC (ECFMG)', 'Other'], 'required': True},
+        {'key': 'reference', 'label': 'Reference / case no.', 'type': 'text'},
+        {'key': 'status', 'label': 'Status', 'type': 'select', 'options': ['Not started', 'Submitted', 'In progress', 'Completed']},
+        {'key': 'date', 'label': 'Date', 'type': 'month'},
+        {'key': 'note', 'label': 'Notes', 'type': 'textarea'}]},
+]
+GROUPS = [('core', 'My portfolio'), ('pg_residency', 'PG residency'), ('international', 'International applications')]
 _SECTIONS = {s['key']: s for s in PORTFOLIO}
 CONF_STATUSES = ('interested', 'attending', 'attended')
 
@@ -143,6 +184,9 @@ def ensure(conn):
     conn.execute('''CREATE TABLE IF NOT EXISTS pg_conference_saves (
         user_id INTEGER NOT NULL, conference_id INTEGER NOT NULL, status TEXT DEFAULT 'interested',
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id, conference_id))''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS pg_portfolio_groups (
+        user_id INTEGER NOT NULL, grp TEXT NOT NULL, is_on BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id, grp))''')
     conn.commit()
     _READY['done'] = True
 
@@ -157,12 +201,23 @@ def _gated(conn):
     return u, None
 
 
-def _run(fn):
+def _pf_gated(conn):
+    """Portfolio + CV: own switch (portfolio_mode) OR the International gate (founder 2026-12-08)."""
+    from pg_admin import ebooks as EB
+    u, err = EB._doctor(conn)
+    if err:
+        return None, err
+    if not EB.portfolio_gate(conn, u):
+        return None, (jsonify({'ok': False, 'error': 'not_found'}), 404)
+    return u, None
+
+
+def _run(fn, gate=None):
     """Open a connection, ensure tables, check the doctor + gate, run fn(conn, u) → response."""
     conn = get_db()
     try:
         ensure(conn)
-        u, err = _gated(conn)
+        u, err = (gate or _gated)(conn)
         if err:
             return err
         return fn(conn, u)
@@ -353,6 +408,45 @@ def _items(conn, uid):
     return items
 
 
+def _groups(conn, uid, items):
+    """[{code, label, on, why}] — core always on; pg_residency / international follow the doctor's own switch, else
+    'on' when they already have entries there (international also when they've started an international pathway)."""
+    mine = {r['grp']: r['is_on'] for r in conn.execute(
+        "SELECT grp, is_on FROM pg_portfolio_groups WHERE user_id = ?", (uid,)).fetchall()}
+    has = {g: any(items.get(s['key']) for s in PORTFOLIO if s['group'] == g) for g, _l in GROUPS}
+    intl = False
+    try:
+        intl = bool(conn.execute("SELECT 1 FROM pg_pathway_profile WHERE user_id = ? LIMIT 1", (uid,)).fetchone())
+    except Exception:
+        conn.rollback()
+    out = []
+    for g, label in GROUPS:
+        if g == 'core':
+            out.append({'code': g, 'label': label, 'on': True, 'why': 'always'}); continue
+        if g in mine:
+            out.append({'code': g, 'label': label, 'on': bool(mine[g]), 'why': 'your choice'}); continue
+        auto = has[g] or (g == 'international' and intl)
+        why = ('you have entries here' if has[g] else 'you started an international pathway') if auto else \
+            ('turn on once you have a PG seat' if g == 'pg_residency' else 'turn on when you plan to work abroad')
+        out.append({'code': g, 'label': label, 'on': auto, 'why': why})
+    return out
+
+
+def api_portfolio_groups():
+    """POST /api/pg/my/portfolio/groups {group: pg_residency|international, on: bool} → the doctor's own switch."""
+    def go(conn, u):
+        d = request.get_json(silent=True) or {}
+        g = d.get('group')
+        if g not in {c for c, _l in GROUPS} or g == 'core':
+            return jsonify({'ok': False, 'error': 'bad_group'}), 400
+        conn.execute("INSERT INTO pg_portfolio_groups (user_id, grp, is_on) VALUES (?, ?, ?) ON CONFLICT (user_id, grp) "
+                     "DO UPDATE SET is_on = EXCLUDED.is_on, updated_at = CURRENT_TIMESTAMP", (u['id'], g, bool(d.get('on'))))
+        conn.commit()
+        items = _items(conn, u['id'])
+        return jsonify({'ok': True, 'sections': PORTFOLIO, 'groups': _groups(conn, u['id'], items), 'items': items})
+    return _run(go, _pf_gated)
+
+
 def api_portfolio():
     """GET /api/pg/my/portfolio → {sections:[blueprint], items:{section:[{id,…}]}}.
     POST {id?, section, data:{…}, sort_order?} → add or edit one entry."""
@@ -379,8 +473,9 @@ def api_portfolio():
                 conn.execute("INSERT INTO pg_portfolio (user_id, section, data, sort_order) VALUES (?, ?, ?, ?)",
                              (u['id'], sec, json.dumps(clean), so))
             conn.commit()
-        return jsonify({'ok': True, 'sections': PORTFOLIO, 'items': _items(conn, u['id'])})
-    return _run(go)
+        items = _items(conn, u['id'])
+        return jsonify({'ok': True, 'sections': PORTFOLIO, 'groups': _groups(conn, u['id'], items), 'items': items})
+    return _run(go, _pf_gated)
 
 
 def api_portfolio_item(item_id):
@@ -392,7 +487,7 @@ def api_portfolio_item(item_id):
         if not n:
             return jsonify({'ok': False, 'error': 'not_found'}), 404
         return jsonify({'ok': True, 'items': _items(conn, u['id'])})
-    return _run(go)
+    return _run(go, _pf_gated)
 
 
 # ── CV ───────────────────────────────────────────────────────────────────────
@@ -415,11 +510,15 @@ def api_cv():
             'mbbs_college': u.get('college') or '', 'mbbs_year': u.get('mbbs_year') or '',
             'internship_done': u.get('internship_done'), 'neet_pg_year': u.get('neet_pg_year') or '',
             'target_speciality': u.get('target_speciality') or ''}
-        sections = [{'key': s['key'], 'label': s['label'], 'items': items[s['key']]} for s in PORTFOLIO if items[s['key']]]
+        for k in ('rotations',):
+            items[k] = _sort_dated(items[k])
+        on = {g['code'] for g in _groups(conn, u['id'], items) if g['on']}
+        sections = [{'key': s['key'], 'label': s['label'], 'group': s['group'], 'items': items[s['key']]}
+                    for s in PORTFOLIO if items[s['key']] and s['group'] in on]
         return jsonify({'ok': True, 'profile': prof, 'sections': sections,
                         'target_countries': [COUNTRIES.get(c, c) for c in json.loads(plan['countries'] or '[]')] if plan else [],
                         'empty': not sections})
-    return _run(go)
+    return _run(go, _pf_gated)
 
 
 # ── Conferences & Events ─────────────────────────────────────────────────────
@@ -537,6 +636,7 @@ def register(app):
     app.add_url_rule('/api/pg/my/documents/<int:doc_id>/file', 'api_pg_my_document_file', api_document_file,
                      methods=['GET'])
     app.add_url_rule('/api/pg/my/portfolio', 'api_pg_my_portfolio', api_portfolio, methods=['GET', 'POST'])
+    app.add_url_rule('/api/pg/my/portfolio/groups', 'api_pg_my_portfolio_groups', api_portfolio_groups, methods=['POST'])
     app.add_url_rule('/api/pg/my/portfolio/<int:item_id>', 'api_pg_my_portfolio_item', api_portfolio_item,
                      methods=['DELETE'])
     app.add_url_rule('/api/pg/my/cv', 'api_pg_my_cv', api_cv, methods=['GET'])
