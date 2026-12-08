@@ -658,7 +658,11 @@ def counselling_status(conn, code, today=None, headings=None):
     # ON HOLD (2026-11-18, MCC Round 2 result stayed by the Madras High Court): a calendar step whose label says
     # "on hold" is flagged explicitly — on_hold + hold_reason on the step, the round and next_deadline, and the
     # headline says so — so the website keys off a flag, not words. Reason = text in brackets, else the note.
-    holds, hold_start = {}, {}     # hold_start: earliest held step's start per round
+    holds, hold_start, hold_src = {}, {}, {}   # hold_start: earliest held step's start per round
+    def _src(r):                   # newest notice that dated this row (its news_id or the notice that revised it)
+        rv = CAL.as_json_row(r).get('revised') or {}
+        ids = [x for x in (r.get('news_id'), rv.get('news_id') if isinstance(rv, dict) else None) if isinstance(x, int)]
+        return max(ids) if ids else None
     for r in rows:
         lab = r.get('label') or ''
         if 'on hold' in lab.lower():
@@ -667,6 +671,8 @@ def counselling_status(conn, code, today=None, headings=None):
             k0 = r['round'] or ''
             if r.get('start_date') and (k0 not in hold_start or r['start_date'] < hold_start[k0]):
                 hold_start[k0] = r['start_date']
+            hs = _src(r)            # newest source notice among the round's held rows (None if any held row has none)
+            hold_src[k0] = None if (hs is None or hold_src.get(k0, 0) is None) else max(hold_src.get(k0, 0), hs)
     for r in rows:
         if r['event'] not in STEP_ORDER:
             continue
@@ -676,11 +682,12 @@ def counselling_status(conn, code, today=None, headings=None):
         rev = CAL.as_json_row(r)['revised']   # date moved by a newer notice (website "was …" tag)
         if cur:
             steps[k] = {**cur, 'start': min(cur['start'], s0), 'end': max(cur['end'], e0),
+                        'src': max([x for x in (cur.get('src'), _src(r)) if x], default=None),
                         'time': (r.get('time_text') or cur['time']) if e0 >= cur['end'] else cur['time'],
                         'revised': max([x for x in (cur['revised'], rev) if x], key=lambda x: x['at'], default=None)}
         else:
             steps[k] = {'start': s0, 'end': e0, 'time': r.get('time_text') or None, 'news_id': r.get('news_id'),
-                        'revised': rev}
+                        'revised': rev, 'src': _src(r)}
     if not steps:
         return None
     # (moved below: `published` is needed to add a result step the calendar doesn't carry)
@@ -737,6 +744,10 @@ def counselling_status(conn, code, today=None, headings=None):
         # only steps from the first held step onward wait on it — Punjab R3 registration (2–10 Dec, firm) read
         # "Revised dates awaited" because later steps were on hold (website 2026-12-07)
         if rh and rnd in hold_start and v['start'] < hold_start[rnd]:
+            rh = None
+        # ...and a step dated by a notice NEWER than every held step's source is firm (Punjab R3 document
+        # verification, re-dated to a firm 10 Dec by the 7 Dec notice that held the rest; website 2026-12-08)
+        if rh and hold_src.get(rnd) and (v.get('src') or 0) > hold_src[rnd]:
             rh = None
         item['subject_to_hold'] = rh if (rh and not item['on_hold'] and st != 'done') else None
         rounds.setdefault(rnd, []).append(item)
