@@ -16,7 +16,7 @@ AUTHORITIES = [
     ("mcc",        "MCC — All India (AIQ)",                 "All India",          "https://mcc.nic.in",                          "central"),
     ("aniims",     "ANIIMS",                                "Andaman & Nicobar",  "https://andssw1.and.nic.in/aniims",           "state"),
     ("ntruhs",     "NTRUHS",                                "Andhra Pradesh",     "https://drntr.uhsap.in",                      "state"),
-    ("arunachal",  "Dir. Higher & Tech Education",          "Arunachal Pradesh",  "https://dmetrap.in",                          "state"),
+    ("arunachal",  "DMETR Arunachal",                       "Arunachal Pradesh",  "https://dmetrap.in",                          "state"),
     ("dme_assam",  "DME Assam",                             "Assam",              "https://dme.assam.gov.in",                    "state"),
     ("bceceb",     "BCECEB",                                "Bihar",              "https://bceceboard.bihar.gov.in",             "state"),
     ("gmch_chd",   "GMCH Chandigarh",                       "Chandigarh",         "https://gmch.gov.in",                         "state"),
@@ -80,7 +80,7 @@ def all_authorities():
 
 # The short name doctors search with (results page titles, "Revised list" labels — website 2026-11-04).
 SHORT_NAMES = {
-    "mcc": "MCC", "aniims": "ANIIMS", "ntruhs": "NTRUHS", "arunachal": "DHTE Arunachal", "dme_assam": "DME Assam",
+    "mcc": "MCC", "aniims": "ANIIMS", "ntruhs": "NTRUHS", "arunachal": "DMETR Arunachal", "dme_assam": "DME Assam",
     "bceceb": "BCECEB", "gmch_chd": "GMCH Chandigarh", "dme_cg": "DME CG", "dmhs_dnh": "DMHS DNH", "ggsipu": "GGSIPU",
     "dte_goa": "DTE Goa", "acpmec": "ACPMEC", "dmer_hr": "DMER Haryana", "amru_hp": "AMRU", "jk_bopee": "JKBOPEE",
     "jceceb": "JCECEB", "kea": "KEA", "cee_kerala": "CEE Kerala", "dme_mp": "DME MP", "cetcell_mh": "CET Cell",
