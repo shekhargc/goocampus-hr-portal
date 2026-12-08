@@ -448,7 +448,13 @@ def _flag_holds(events, today_iso):
     """Calendar rows of one authority + round: a row whose label ends "— on hold (reason)" gets on_hold / hold_reason and
     label_plain (label without the suffix); a not-yet-finished row that starts on/after the round's first held row gets
     subject_to_hold = that reason (same rule as the counselling status). Website 2026-12-08: the dates page counted down
-    to held steps because only the label said so."""
+    to held steps because only the label said so.
+    A row dated by a notice NEWER than every held row's source notice (its news_id or revised.news_id) is firm, not
+    subject to hold: BFUHS 7 Dec (news 677) re-dated 5 steps to a firm 10 Dec while holding the rest (rows from news 533)."""
+    def _src(e):
+        rv = e.get('revised') if isinstance(e.get('revised'), dict) else {}
+        ids = [x for x in (e.get('news_id'), rv.get('news_id')) if isinstance(x, int)]
+        return max(ids) if ids else None
     first, reason = None, None
     for e in events:
         m = _HOLD_RE.search(e.get('label') or '')
@@ -457,8 +463,11 @@ def _flag_holds(events, today_iso):
         e['label_plain'] = (e['label'][:m.start()].strip() if m else e.get('label') or '')
         if m and e.get('start_date') and (first is None or e['start_date'] < first):
             first, reason = e['start_date'], e['hold_reason']
+    held_src = [_src(e) for e in events if e['on_hold']]
+    held_src = max(held_src) if held_src and None not in held_src else None
     for e in events:
-        e['subject_to_hold'] = (reason if (first and not e['on_hold'] and (e.get('start_date') or '') >= first
+        firm = held_src is not None and (_src(e) or 0) > held_src
+        e['subject_to_hold'] = (reason if (first and not e['on_hold'] and not firm and (e.get('start_date') or '') >= first
                                            and (e.get('end_date') or e.get('start_date') or '') >= today_iso) else None)
 
 
