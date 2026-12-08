@@ -441,6 +441,27 @@ def _codes_for_states(states, include_all=True):
     return codes
 
 
+_HOLD_RE = re.compile(r'\s*[—–-]\s*on hold\b\s*(?:\((.*)\))?\s*$', re.I)
+
+
+def _flag_holds(events, today_iso):
+    """Calendar rows of one authority + round: a row whose label ends "— on hold (reason)" gets on_hold / hold_reason and
+    label_plain (label without the suffix); a not-yet-finished row that starts on/after the round's first held row gets
+    subject_to_hold = that reason (same rule as the counselling status). Website 2026-12-08: the dates page counted down
+    to held steps because only the label said so."""
+    first, reason = None, None
+    for e in events:
+        m = _HOLD_RE.search(e.get('label') or '')
+        e['on_hold'] = bool(m)
+        e['hold_reason'] = ((m.group(1) or '').strip() or (e.get('note') or '')[:80].strip() or None) if m else None
+        e['label_plain'] = (e['label'][:m.start()].strip() if m else e.get('label') or '')
+        if m and e.get('start_date') and (first is None or e['start_date'] < first):
+            first, reason = e['start_date'], e['hold_reason']
+    for e in events:
+        e['subject_to_hold'] = (reason if (first and not e['on_hold'] and (e.get('start_date') or '') >= first
+                                           and (e.get('end_date') or e.get('start_date') or '') >= today_iso) else None)
+
+
 def api_pg_calendar():
     """GET /api/pg/calendar — the Counselling Calendar, per authority and round (2026-10-09).
     Params: authority=<code> (one) OR states=<comma list | all> (+ MCC unless all=0);
@@ -467,10 +488,12 @@ def api_pg_calendar():
             by_auth.setdefault(r['authority_code'], {}).setdefault(r['round'] or '', []).append(CAL.as_json_row(r))
         heads = {r['id']: r['heading'] for r in conn.execute(
             "SELECT id, heading FROM pg_news WHERE deleted_at IS NULL").fetchall()} if rows else {}
+        today_iso = _ist_today().isoformat()
         for evs in by_auth.values():
             for lst in evs.values():
                 for e in lst:
                     e['heading'] = heads.get(e.get('news_id'), '')
+                _flag_holds(lst, today_iso)
         out = []
         for c in _authority_order(codes):
             if c not in by_auth:
