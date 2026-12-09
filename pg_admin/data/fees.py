@@ -252,7 +252,7 @@ def seat_matrix_authority(body):
     b = (body or '').strip()
     if '— State Counselling' in b or '- State Counselling' in b:
         return b.split('—')[0].split(' - ')[0].strip()
-    if b.upper().startswith('MCC'):
+    if b.upper().startswith('MCC') or b.upper().startswith('ALL INDIA MCC'):   # bodies are 'All India MCC — …'
         return 'MCC (All India)'
     return b
 
