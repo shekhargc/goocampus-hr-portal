@@ -162,6 +162,29 @@ def gate_settings(conn, fresh=False):
     return val
 
 
+def portfolio_mode(conn):
+    """Common Portfolio (founder 2026-12-08: India + International personal portfolio manager) — its own switch:
+    'pilot' (default: the International pilot numbers) | 'all' | 'off'. Cached with the gate."""
+    if _GATE.get('pf_at') and time.time() - _GATE['pf_at'] < 30:
+        return _GATE['pf']
+    m = _kv(conn, 'portfolio_mode', 'pilot')
+    m = m if m in MODES else 'pilot'
+    _GATE.update(pf_at=time.time(), pf=m)
+    return m
+
+
+def portfolio_gate(conn, u):
+    """Portfolio / CV are open when the International dashboard is open to this doctor OR the Portfolio switch is."""
+    if gate(conn, u)[0]:
+        return True
+    pm = portfolio_mode(conn)
+    if pm == 'all':
+        return True
+    _mode, pilots = gate_settings(conn)
+    m10 = re.sub(r'\D', '', str(u.get('mobile') or ''))[-10:]
+    return pm == 'pilot' and bool(m10) and m10 in pilots
+
+
 def gate(conn, u):
     """(enabled, is_pilot) for this doctor. 'pilot' = only listed mobiles; 'all' = everyone; 'off' = nobody."""
     mode, pilots = gate_settings(conn)
@@ -555,6 +578,8 @@ def admin_page():
     conn = get_db()
     try:
         mode, pilots = gate_settings(conn, fresh=True)
+        _GATE['pf_at'] = 0
+        pf_mode = portfolio_mode(conn)
         from pg_admin import pathway_planner as PP
         stages = PP.stages_for_admin(conn, code)
         phases = PP.phases(conn, code)
@@ -564,7 +589,7 @@ def admin_page():
         conn.close()
     from pg_admin.pathway_planner import ROUTES
     return render_template('pg_admin/ebooks.html', books=books, chapters=chapters, access=access, orders=orders,
-                           book=code, intl_mode=mode, intl_pilots=pilots, stages=stages, routes=ROUTES, phases=phases,
+                           book=code, intl_mode=mode, intl_pilots=pilots, pf_mode=pf_mode, stages=stages, routes=ROUTES, phases=phases,
                            journey=journey, regs=regs, reg_meta=reg_meta,
                            active_section='goocampus_in')
 
@@ -631,8 +656,11 @@ def admin_save_gate():
         ensure(conn)
         _set_kv(conn, 'intl_mode', mode, a.get('name') or 'admin')
         _set_kv(conn, 'intl_pilot', ','.join(dict.fromkeys(pilots)), a.get('name') or 'admin')
+        pf = request.form.get('portfolio_mode')
+        if pf in MODES:
+            _set_kv(conn, 'portfolio_mode', pf, a.get('name') or 'admin')
         conn.commit()
-        _GATE.update(at=0.0, val=None)
+        _GATE.update(at=0.0, val=None, pf_at=0)
         flash({'pilot': f'International dashboard: only {len(pilots)} pilot number(s) see it.',
                'all': 'International dashboard: open to EVERY doctor.',
                'off': 'International dashboard: hidden from everyone.'}[mode], 'success')

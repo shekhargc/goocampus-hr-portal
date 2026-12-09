@@ -34,7 +34,24 @@ DEFAULT_JOURNEY = [  # from the printed "Your Journey to the GCC" brochure (foun
 # where the doctor wants to work → which licensing authority (founder 2026-11-19: "where do they enter which emirate?")
 TARGETS = {'uae': [('dubai', 'Dubai', 'dha'), ('abu_dhabi', 'Abu Dhabi (incl. Al Ain)', 'doh'), ('sharjah', 'Sharjah', 'sha'),
                    ('northern', 'Northern Emirates (Ajman, Umm Al Quwain, Ras Al Khaimah, Fujairah)', 'mohap'),
-                   ('undecided', 'Not sure yet', '')]}
+                   ('undecided', 'Not sure yet', '')],
+           # founder 2026-12-08: Saudi + Australia license nationally — one target, chosen automatically
+           'saudi': [('ksa', 'Saudi Arabia', 'scfhs')],
+           'australia': [('australia', 'Australia', 'amc')]}
+# per-country route names + one-line "who is this for" (website "Ways in" cards); routes without stages are hidden
+ROUTE_INFO = {
+    'uae': {'gp': ('General practitioner (MBBS)', 'MBBS + internship, then at least 2 years of clinical experience after internship.'),
+            'specialist': ('Specialist (Indian MD / MS / DNB)', 'Indian MD / MS / DNB with at least 3 years of experience after your PG.'),
+            'residency': ('Residency training in the UAE', 'Enter a UAE residency programme through the EMREE entry exam.')},
+    # 2026-12-08, official sources (SCFHS / AMC / Medical Board) — research files in ~/goocampus-intl-backups/
+    'saudi': {'gp': ('General practitioner (MBBS)', 'MBBS + internship and at least 1 year of clinical experience; you sit the Saudi Medical Licensure Exam (SMLE).'),
+              'specialist': ('Specialist (Indian MD / MS / DNB)', 'SCFHS classifies your PG degree: usually as Registrar, after 2 years of experience after PG and a written assessment.')},
+    'australia': {'gp': ('Standard pathway (MBBS)', 'Pass the AMC MCQ, then the AMC clinical exam or workplace-based assessment, then 12 months of supervised practice.'),
+                  'specialist': ('Specialist pathway (MD / MS / DNB)', 'Your specialist college compares your PG training with Australian standards; then 3–24 months of supervised practice.')},
+}
+# currency the country's fees are in; USD fees are converted only where the currency is officially pegged
+COUNTRY_CURRENCY = {'uae': 'AED', 'saudi': 'SAR', 'australia': 'AUD'}
+USD_PEG = {'AED': 3.6725, 'SAR': 3.75}
 # where the MBBS was done (founder 2026-11-19): 'india' | 'abroad' (FMG). Details (dates, gaps) go to the profile's
 # academic section later; the starting point only asks these.
 ACADEMIC_COLS = (('mbbs_from', "TEXT DEFAULT ''"), ('mbbs_country', "TEXT DEFAULT ''"),
@@ -44,7 +61,10 @@ TIMELINES = [('6m', 'Within 6 months', 6), ('1y', 'In about 1 year', 12), ('18m'
              ('2y', 'In about 2 years', 24), ('3y', 'In 3 years or more', 36), ('unsure', 'Not sure yet', None)]
 # experience the route needs before applying (UAE PQR: GP 2 years after internship; Indian MD/MS/DNB 3 years after PG)
 REQ_EXP_YEARS = {'gp': 2, 'specialist': 3, 'residency': 0}
-REG_SHORT = {'dha': 'DHA', 'doh': 'DoH', 'sha': 'SHA', 'mohap': 'MOHAP'}
+COUNTRY_REQ_EXP = {'uae': REQ_EXP_YEARS,
+                   'saudi': {'gp': 1, 'specialist': 2},       # SCFHS: GP 12 months' experience; Registrar 2 yrs post-PG
+                   'australia': {'gp': 0, 'specialist': 0}}   # AMC / college pathways: no fixed experience before applying
+REG_SHORT = {'dha': 'DHA', 'doh': 'DoH', 'sha': 'SHA', 'mohap': 'MOHAP', 'scfhs': 'SCFHS', 'amc': 'AMC', 'ahpra': 'Ahpra'}
 USD_TO_AED = 3.6725          # UAE dirham's official peg to the US dollar (for the approximate total only)
 _READY = {'done': False}
 
@@ -156,19 +176,23 @@ def _jd(v):
         return {}
 
 
-def _estimate(stages, prof, route):
+def _req_exp(country, route):
+    return COUNTRY_REQ_EXP.get(country, {}).get(route, 0)
+
+
+def _estimate(stages, prof, route, country='uae'):
     """Months to start working from where the doctor is now: the still-open stages' typical durations (critical-path
     increments) plus any experience the route still needs. Approximate by design."""
     rem = [s for s in stages if s['status'] not in ('done', 'na')]
     lo = sum(float(s['duration'].get('min') or 0) for s in rem)
     hi = sum(float(s['duration'].get('max') or 0) for s in rem)
     exp = float((prof or {}).get('experience_years') or 0)
-    gap = max(0.0, REQ_EXP_YEARS.get(route, 0) - exp) * 12
+    gap = max(0.0, _req_exp(country, route) - exp) * 12
     # documents / verification can run during the last months of experience, so the gap and the steps overlap a little
     mn = max(gap, lo) if gap else lo
     mx = (gap + hi) if gap else hi
     return {'months_min': round(mn), 'months_max': round(max(mx, mn)), 'experience_gap_months': round(gap),
-            'experience_needed_years': REQ_EXP_YEARS.get(route, 0), 'remaining_steps': len(rem),
+            'experience_needed_years': _req_exp(country, route), 'remaining_steps': len(rem),
             'note': 'Approximate: typical durations of the steps you still have (official processing times where '
                     'published, otherwise GooCampus estimates) plus any experience your route still needs.'}
 
@@ -228,7 +252,9 @@ def regulators(conn, country, admin=False):
 
 
 def _routes(conn, country):
-    return [{'code': k, 'label': v} for k, v in ROUTES.items()
+    info = ROUTE_INFO.get(country, {})
+    return [{'code': k, 'label': (info.get(k) or (v, ''))[0], 'description': (info.get(k) or (v, ''))[1]}
+            for k, v in ROUTES.items()
             if conn.execute("SELECT 1 FROM pg_pathway_stages WHERE country = ? AND route = ? AND is_active LIMIT 1",
                             (country, k)).fetchone()]
 
@@ -257,11 +283,13 @@ def _cost_view(items, reg):
     return [i for i in items if i.get('reg') in ('all', '', None) or not reg or i.get('reg') == reg]
 
 
-def _cost_total(stages, reg):
-    """Approximate doctor-paid total for the chosen authority, in AED (USD at the official peg). None if no authority."""
+def _cost_total(stages, reg, country='uae'):
+    """Approximate doctor-paid total for the chosen authority in the country's currency (USD converted only at an
+    official peg: AED / SAR), plus INR items; None if no authority. `aed` kept for the UAE screens."""
     if not reg:
         return None
-    aed, inr, lines = 0.0, 0.0, 0
+    cur0 = COUNTRY_CURRENCY.get(country, 'AED')
+    aed, inr, usd, lines = 0.0, 0.0, 0.0, 0
     for s in stages:
         for i in s['costs']:
             # counted: what the doctor pays to GET licensed — not employer-paid items, not optional/conditional
@@ -269,15 +297,27 @@ def _cost_total(stages, reg):
             if i.get('payer') == 'employer' or i.get('in_total') is False or i.get('recurring') \
                     or not isinstance(i.get('amount'), (int, float)):
                 continue
-            cur = (i.get('currency') or 'AED').upper()
-            if cur in ('AED', 'USD'):
-                aed += i['amount'] * (USD_TO_AED if cur == 'USD' else 1)
+            cur = (i.get('currency') or cur0).upper()
+            if cur == cur0:
+                aed += i['amount']
+            elif cur == 'USD' and cur0 in USD_PEG:
+                aed += i['amount'] * USD_PEG[cur0]
+            elif cur == 'USD':
+                usd += i['amount']
             elif cur == 'INR':
                 inr += i['amount']
             else:
                 continue
             lines += 1
-    return {'aed': round(aed), 'inr': round(inr), 'items': lines,
+    if not lines:
+        return None
+    if country != 'uae':
+        peg = f" USD fees converted at the official peg of {cur0} {USD_PEG[cur0]}." if cur0 in USD_PEG else ''
+        return {'currency': cur0, 'amount': round(aed), 'usd': round(usd) or None, 'inr': round(inr), 'items': lines,
+                'note': 'Approximate official fees you pay yourself to get registered: application, exam and '
+                        'verification fees with a published price. Not included: anything your employer pays, visa '
+                        'costs, optional items and yearly renewal.' + peg}
+    return {'aed': round(aed), 'currency': 'AED', 'amount': round(aed), 'inr': round(inr), 'items': lines,
             'note': 'Approximate official fees you pay to get licensed: application, exam and Good Standing. Not included: '
                     'DataFlow verification (no official price list), the licence fee (applied for by the hiring '
                     'facility), visa and yearly renewal. USD fees converted at the official peg of AED 3.6725.'} \
@@ -332,6 +372,10 @@ def plan(conn, user_id, country):
     prof = dict(prof) if prof else None
     route = (prof or {}).get('route') or suggested_route(prof)
     tgt = _target(country, (prof or {}).get('target_area') or '')
+    single = len(TARGETS.get(country, [])) == 1
+    if not tgt and single:                      # one national regulator (Saudi, Australia): nothing to pick
+        c0, l0, r0 = TARGETS[country][0]
+        tgt = {'code': c0, 'label': l0, 'regulator': r0}
     reg = (tgt or {}).get('regulator') or ''
     acad = _academic(conn, user_id)
     titles = {r['chapter_no']: r['title'] for r in conn.execute(
@@ -364,7 +408,7 @@ def plan(conn, user_id, country):
                 st['answer'] = ''
     for i, st in enumerate(stages, start=1):   # the doctor's own numbering 1..n (master stage_no skips other routes)
         st['position'] = i
-        st['costs'] = _cost_view(st['costs'], reg)
+        st['costs'] = _cost_view(st['costs'], '' if single else reg)
         if acad.get('mbbs_from') == 'abroad' and 'internship' in st['doc_codes']:
             # FMG: also the internship done abroad + the FMGE pass (after the Indian internship line)
             k = st['doc_codes'].index('internship') + 1
@@ -376,7 +420,7 @@ def plan(conn, user_id, country):
     counted = [s for s in stages if s['status'] != 'na']
     done = sum(1 for s in counted if s['status'] == 'done')
     nxt = next((s for s in stages if s['status'] in ('todo', 'doing')), None)
-    est = _estimate(stages, prof, route)
+    est = _estimate(stages, prof, route, country)
     tl = next(({'code': c, 'label': l, 'months': m} for c, l, m in TIMELINES if c == (prof or {}).get('target_timeline')),
               None)
     declared = _jl((prof or {}).get('docs_ready'))
@@ -403,7 +447,7 @@ def plan(conn, user_id, country):
             'estimate': est, 'timeline': tl, 'onboarding': onboarding,
             'academic': acad, 'mbbs_from_options': [{'code': 'india', 'label': 'India'},
                                                     {'code': 'abroad', 'label': 'Abroad (foreign medical graduate, FMG)'}],
-            'cost_total': _cost_total(stages, reg)}
+            'cost_total': _cost_total(stages, reg, country)}
 
 
 # ── doctor APIs (X-PG-Key + doctor Bearer token; International gate) ────────
@@ -705,7 +749,7 @@ def api_regulators_import():
 # ── stage content: Mac import (X-News-Key) + admin editor ──────────────────
 def api_import():
     """POST /api/pg/pathway/stages/import {country, stages:[{stage_no, route, title, what, needs[], typical_time,
-    typical_cost, chapter_no, service_tag}]} (X-News-Key). Upserts by stage_no; stages the team edited in admin are
+    typical_cost, chapter_no, service_tag}], phases?:[{phase_no, label}], journey?:[{step_no, title, detail}]} (X-News-Key). Upserts by stage_no; stages the team edited in admin are
     never overwritten."""
     from pg_admin.routes.api_news_ingest import _ok
     if not _ok():
@@ -760,6 +804,18 @@ def api_import():
                 conn.execute("UPDATE pg_pathway_stages SET phase_no = ? WHERE country = ? AND stage_no = ? "
                              "AND phase_no IS NULL", (int(s['phase_no']), country, int(s['stage_no'])))
             n += 1
+        # optional phases / journey for a new country (founder 2026-12-08: Saudi + Australia) — fill-only, so a
+        # label the team changed in admin is never overwritten
+        for ph in d.get('phases') or []:
+            if ph.get('phase_no') and ph.get('label'):
+                conn.execute("INSERT INTO pg_pathway_phases (country, phase_no, label) VALUES (?, ?, ?) "
+                             "ON CONFLICT (country, phase_no) DO NOTHING",
+                             (country, int(ph['phase_no']), str(ph['label'])[:120]))
+        for j in d.get('journey') or []:
+            if j.get('step_no') and j.get('title'):
+                conn.execute("INSERT INTO pg_pathway_journey (country, step_no, title, detail) VALUES (?, ?, ?, ?) "
+                             "ON CONFLICT (country, step_no) DO NOTHING",
+                             (country, int(j['step_no']), str(j['title'])[:200], str(j.get('detail') or '')[:600]))
         conn.commit()
         return jsonify({'ok': True, 'country': country, 'stages': n})
     except Exception as e:
