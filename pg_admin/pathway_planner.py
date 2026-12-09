@@ -44,7 +44,7 @@ ROUTE_INFO = {
             'specialist': ('Specialist (Indian MD / MS / DNB)', 'Indian MD / MS / DNB with at least 3 years of experience after your PG.'),
             'residency': ('Residency training in the UAE', 'Enter a UAE residency programme through the EMREE entry exam.')},
     # 2026-12-08, official sources (SCFHS / AMC / Medical Board) — research files in ~/goocampus-intl-backups/
-    'saudi': {'gp': ('General practitioner (MBBS)', 'MBBS + internship and at least 1 year of clinical experience; you sit the Saudi Medical Licensure Exam (SMLE).'),
+    'saudi': {'gp': ('General practitioner (MBBS)', 'MBBS + internship, then at least 1 year of clinical experience after internship (the internship itself does not count); you sit the Saudi Medical Licensure Exam (SMLE).'),
               'specialist': ('Specialist (Indian MD / MS / DNB)', 'SCFHS classifies your PG degree: usually as Registrar, after 2 years of experience after PG and a written assessment.')},
     'australia': {'gp': ('Standard pathway (MBBS)', 'Pass the AMC MCQ, then the AMC clinical exam or workplace-based assessment, then 12 months of supervised practice.'),
                   'specialist': ('Specialist pathway (MD / MS / DNB)', 'Your specialist college compares your PG training with Australian standards; then 3–24 months of supervised practice.')},
@@ -316,7 +316,7 @@ def _cost_total(stages, reg, country='uae'):
         return {'currency': cur0, 'amount': round(aed), 'usd': round(usd) or None, 'inr': round(inr), 'items': lines,
                 'note': 'Approximate official fees you pay yourself to get registered: application, exam and '
                         'verification fees with a published price. Not included: anything your employer pays, visa '
-                        'costs, optional items and yearly renewal.' + peg}
+                        'costs, optional items, English test fees (shown in their own step) and yearly renewal.' + peg}
     return {'aed': round(aed), 'currency': 'AED', 'amount': round(aed), 'inr': round(inr), 'items': lines,
             'note': 'Approximate official fees you pay to get licensed: application, exam and Good Standing. Not included: '
                     'DataFlow verification (no official price list), the licence fee (applied for by the hiring '

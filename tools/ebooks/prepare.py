@@ -66,6 +66,9 @@ def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     code, folder, dry = sys.argv[1], sys.argv[2], '--dry' in sys.argv
+    # --rev <tag> (founder 2026-12-09: corrected chapters): new keys for the corrected pages, so they upload instead of
+    # being skipped as 'already there'; the earlier pages + PDF stay in R2 untouched (never delete)
+    rev = sys.argv[sys.argv.index('--rev') + 1] if '--rev' in sys.argv else ''
     # optional summaries file: --summaries <json {"1": {"summary": "...", "service_tag": "..."}, ...}>
     extra = {}
     if '--summaries' in sys.argv:
@@ -79,7 +82,7 @@ def main():
         n = int(re.findall(r'(\d+)\.pdf$', f)[0])
         doc = fitz.open(f)
         title = _title(doc)
-        src_key = f"ebooks/{code}/src/Chapter-{n:02d}.pdf"
+        src_key = f"ebooks/{code}/src/Chapter-{n:02d}{'.' + rev if rev else ''}.pdf"
         pages = []
         for i, page in enumerate(doc, start=1):
             z = WIDTH / page.rect.width
@@ -91,7 +94,7 @@ def main():
                 buf = io.BytesIO(); im.save(buf, 'WEBP', quality=85); data, ctype, ext = buf.getvalue(), 'image/webp', 'webp'
             except Exception:
                 data, ctype, ext = png, 'image/png', 'png'
-            key = f"ebooks/{code}/c{n:02d}/p{i:03d}.{ext}"
+            key = f"ebooks/{code}/c{n:02d}/{rev + '/' if rev else ''}p{i:03d}.{ext}"
             if not dry:
                 _put(cfg, key, data, ctype)
             pages.append({'page_no': i, 'key': key, 'width': pix.width, 'height': pix.height})
