@@ -543,3 +543,20 @@ HNBUMU Round-III (Tentative) matrices (inbox 2511 All India-Open 174 = 67 + 94 +
 roster 1-41, 2513 NRI 19 = 16 + 3; made 06.12.2026, no printed date). Checks the Round-III titles, then runs uttarakhand.py
 (all its checks) and keeps its vacant output. 2026: 77 vacant seats / 54 rows / 4 colleges (All India-Open 50, State 15,
 NRI 12); full Round-III matrix 234 = 174 + 41 + 19, nothing above Round 1 (new_in_round 0).
+
+## Jammu & Kashmir DNB Round 2 (`jammu_kashmir_dnb_round2.py`) — 2026-12-09
+    /usr/bin/python3 tools/seat_matrix/jammu_kashmir_dnb_round2.py <bopee_dnb_r2.pdf> <round1_smraw.json> <out.json>   (POST=1 → staging)
+Body "Jammu & Kashmir — DNB — Round 2 — State Counselling" (authority `jk_bopee`, round_no 2, list_type vacancy, sort_order 2;
+the Round 1 DNB body "Jammu & Kashmir — DNB — State Counselling" is never touched). J&K BOPEE "SEAT MATRIX OF NEET PG DNB
+COURSES … SECOND ROUND OF ONLINE COUNSELLING", V 2.0, 09-12-2026 (inbox 2540, archive doc 1302, sha256 pinned). Round 1
+layout: INTAKE (p3: "UT") = the Round 1 line, unchanged; OM / CAT+UT OF LADAKH / CAT-POOL now hold the seats available for
+Round 2, colour-coded — OM dark-red = Round 1 shortfall (SF-1R-OLC), OM blue = OM left vacant, CAT green = reserved left
+vacant, CAT-POOL blue (DNB only) = reserved vacancies on lines whose Round 1 seat was OM. p4: seats | 1R-OLC (allotted) |
+VACANT | SF-1R-OLC | SEATS FOR 2R-OLC (= VACANT + SF). Stored = the 2R seats per hospital × course: OM, and reserved as
+"Reserved (CAT & UT Ladakh)" (categories only state-wide); category_code = PDF column (OM / CAT / CAT-POOL). Names, quota
+(DNB Quota (In-service)), row section dnb and courses exactly as Round 1 (DNB / DIP maps read from jammu_kashmir_dnb.py;
+hospital = Round 1 name of the same institution code). Checks: headings, every code / course in Round 1 with the same
+INTAKE and every Round 1 line printed, seat-cell colours, columns = TOTAL row, the hidden white legend under each TOTAL
+(VACANT / 1R-OLC / SF1 / 2RC) = p4, p4 rows + columns, OM red = OM SF, OM blue = OM VACANT, CAT + POOL = reserved VACANT,
+reserved SF = 0. 2026: 51 seats / 49 rows / 12 hospitals — Post-MBBS DNB 30 (OM 3 + reserved 27 = 22 CAT + 5 CAT-POOL) +
+Post-MBBS Diploma 21 (OM 6 = 3 SF + 3 vacant, reserved 15); new_in_round 0.
