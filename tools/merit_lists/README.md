@@ -117,3 +117,13 @@ their AIR; 3,619 → 3,624, 0 AIR mismatches. Base for placement = `read_knruhs_
   same name). 16 columns: an extra NEET application no. column (shape-checked, never kept) + the incentive area column;
   incentive % can be fractional (3.846) and the total is printed rounded half-up (0 mismatches after rounding). 841 rows.
 All four: 0 AIR mismatches at ingest (AIR printed on every row).
+
+## Later-round merit lists, 2026-12-09
+- Jharkhand (`read_jceceb.py 2539.pdf --round 3 --stage final --published 2026-12-09`): Round 3 Final State Merit List →
+  'Round 3 Final State Merit List', 353 rows (CML 1..353 contiguous, incentive arithmetic exact). The 1-page "Final State
+  Merit List … 2nd Round" of 08.12 (inbox 2531, 11-column layout, no incentive/CML-category columns) is archived, not read.
+- Maharashtra (`read_cetcell_mh.py`): "Final Provisional State Merit List of NEET-PG-2026 For Maharashtra" (08.12.2026,
+  201 pages) → same list_name as the 05.12 Round 3 provisional list, so it replaces it: 6,937 rows (7,255 printed; 318
+  printed without a merit no. are not kept). "Final Provisional … In-Service … 20% In-Service Quota" (08.12.2026) →
+  'PGM-CET CAP Round 3 In-Service Final Provisional State Merit List' (63 rows; own name so the Round 1 in-service list
+  stays). All three: 0 AIR mismatches at ingest.
