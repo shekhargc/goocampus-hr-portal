@@ -85,7 +85,8 @@ def _rounds(conn, year):
         "SELECT counselling_body, COALESCE(authority_code,'') AS authority_code, COALESCE(section,'') AS section, "
         "COALESCE(round_no,1) AS round_no, COALESCE(round_label,'') AS round_label, COALESCE(list_type,'') AS list_type, "
         "COALESCE(sort_order,0) AS sort_order, (pdf_data IS NOT NULL OR COALESCE(pdf_body,'')<>'') AS has_pdf, "
-        "uploaded_at, total_seats, " + ("COALESCE(public_note,'')" if _note_col(conn) else "''") + " AS public_note "
+        "uploaded_at, total_seats, " + ("COALESCE(public_note,'')" if _note_col(conn) else "''") + " AS public_note, "
+        "COALESCE(to_jsonb(pg_seat_matrix_source)->>'display_label', '') AS label "
         "FROM pg_seat_matrix_source WHERE academic_year=? "
         "AND COALESCE(superseded,0) IN (0,2) AND COALESCE(section,'') <> 'nmc_initial' "
         "ORDER BY (COALESCE(authority_code,'')<>'mcc'), authority_code, COALESCE(round_no,1), "
@@ -129,6 +130,8 @@ def _rounds(conn, year):
             idx[k]['note'] = x['public_note']
         idx[k]['bodies'].append({
             'note': x.get('public_note') or '',
+            # section's own tab text (display_label), e.g. a DNB list dated apart from the round's MD/MS file
+            'label': x.get('label') or '',
             'counselling_body': x['counselling_body'], 'section': x['section'], 'total_seats': tot,
             'college_count': cc,
             'dnb_seats': dn, 'has_pdf': bool(x['has_pdf']), 'uploaded_at': str(x['uploaded_at'] or '')[:16],

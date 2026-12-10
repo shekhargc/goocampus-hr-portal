@@ -129,7 +129,7 @@ def source_sql(conn):
             f"WHERE f.fee_year = {FEE_YEAR} AND k.authority IS NULL)")
 
 
-DETAIL = ('tuition', 'other_fee', 'other_label', 'note', 'source', 'source_date', 'prev_fee', 'prev_source')
+DETAIL = ('tuition', 'other_fee', 'other_label', 'note', 'source', 'source_date', 'prev_fee', 'prev_source', 'status')
 
 
 def detail_sql(conn, agg=True):
@@ -178,10 +178,15 @@ def present(d, fee_field='fee', year_field='fee_year'):
             'other_label': flat['other_label'] or None, 'note': flat['note'] or None,
             'source': flat['source'] or None, 'source_date': flat['source_date'] or None,
             'prev_fee': _f(flat['prev_fee']), 'prev_source': flat['prev_source'] or None,
-            'includes': _includes(flat, d[fee_field])}
+            'includes': _includes(flat, d[fee_field]),
+            # 'upto' rows = an official ceiling, not a fixed fee (MH Institutional/NRI 'up to 4-5x', TG NRI
+            # 'up to 3x' — founder 2026-12-10: show as "up to ₹X" with the note)
+            'is_max': (flat.get('status') or '') == 'upto'}
+        d['fee_is_max'] = d['fee_info']['is_max']
     else:
         d['fee_label'] = str(yr) if (yr and d[fee_field] is not None) else None
         d['fee_info'] = None
+        d['fee_is_max'] = False
     return d
 
 
@@ -252,7 +257,7 @@ def seat_matrix_authority(body):
     b = (body or '').strip()
     if '— State Counselling' in b or '- State Counselling' in b:
         return b.split('—')[0].split(' - ')[0].strip()
-    if b.upper().startswith('MCC'):
+    if b.upper().startswith('MCC') or b.upper().startswith('ALL INDIA MCC'):   # bodies are 'All India MCC — …'
         return 'MCC (All India)'
     return b
 
