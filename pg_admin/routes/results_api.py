@@ -1184,6 +1184,7 @@ def _closing_rows(conn, auth, year, rd, a):
     from pg_admin.data import rank_bridge as _RB
     _RB.ensure_cols(conn)
     prev_state = {}                   # 2025 state rank of the same seat type (state-rank cut-offs only)
+    fee_icq, fee_iq = defaultdict(set), defaultdict(set)   # 2025 fees per college+course+quota / college+quota
     for c0 in conn.execute(
             "SELECT institute, course, quota, category, r1, r2, r3, r4, stray, closing_rank, fee, "
             f"{_RB.SELECT_AI} FROM pg_cutoffs WHERE authority=? AND year=2025", [cutoff_authority(auth)]).fetchall():
@@ -1197,6 +1198,8 @@ def _closing_rows(conn, auth, year, rd, a):
         c = {kk: (c0.get(_RB.AI_COL[kk]) if c0.get('rank_basis') in ('air', 'state') else c0.get(kk))
              if kk in _RB.AI_COL else c0.get(kk) for kk in c0}
         inst.add(k[0]); ic.add(k[:2]); icq.add(k[:3]); cats_2025.add(c['category'])
+        if c['fee'] is not None:
+            fee_icq[k[:3]].add(float(c['fee'])); fee_iq[(k[0], k[2])].add(float(c['fee']))
         v = c[col]
         if v is not None:
             if k not in prev or v > (prev[k][0] or 0):
@@ -1228,6 +1231,11 @@ def _closing_rows(conn, auth, year, rd, a):
             r['closing_2025'], r['closing_2025_round'], r['compare'] = v, rn, 'later_round'
             r['fee_2025'] = float(fee) if fee is not None else r['fee_2025']
             r['filled_earlier'] = True        # 2025: needed a later round · 2026: gone in this round
+        elif not inst:
+            # founder 2026-12-10 ("some authorities not showing any results"): we hold NO 2025 cut-offs for this
+            # authority at all (Assam, J&K, Manipur, Arunachal) — list its 2026 closing ranks in the main table,
+            # marked "2025 not on record", instead of moving every seat to the New in 2026 tab
+            r['compare'] = 'no_2025_data'
         elif unlisted or k[0] not in known_2025:
             r['compare'] = 'new_college'      # in no authority's 2025 cut-offs — a genuinely new college
             r['new_note'] = 'New college'
@@ -1259,10 +1267,20 @@ def _closing_rows(conn, auth, year, rd, a):
         out.append(r)
     # the fee to show next to an allotment: verified 2026-27 fee, else the 2025 fee (fee_2025 unchanged)
     from pg_admin.data import fees as _FEES
+    # founder 2026-12-10 ("where no fee, put the 2025 fee if available"): a seat type with no 2025 line of its own
+    # (category / quota / course new this year) takes the 2025 fee of the same college + course + quota, else of
+    # the same college + quota — only when that 2025 fee is one single figure (never a guess between two)
     for r in out:
-        r['fee'] = r.get('fee_2025')
-        r['fee_year'] = 2025 if r.get('fee_2025') is not None else None
-    _FEES.attach(conn, out, authority=cutoff_authority(auth))
+        fee = r.get('fee_2025')
+        if fee is None:
+            k = (cn(r['institute']), r['course'], r['quota'])
+            for s in (fee_icq.get(k), fee_iq.get((k[0], k[2]))):
+                if s and len(s) == 1:
+                    fee = next(iter(s))
+                    break
+        r['fee'] = fee
+        r['fee_year'] = 2025 if fee is not None else None
+    _FEES.attach(conn, out, authority=cutoff_authority(auth), siblings=True)
     _clean_names(conn, out)
     return out
 

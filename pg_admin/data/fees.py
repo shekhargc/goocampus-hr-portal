@@ -223,8 +223,20 @@ def lookup(fmap, authority, institute, course, quota, category=''):
     return fmap.get(k + (key(category),)) or fmap.get(k + ('',))
 
 
+def _sibling_index(fmap):
+    """{(authority, inst_key, course_key, quota_key): the one fee row} where every category stored for that
+    seat type carries the SAME fee (ambiguous seat types are left out)."""
+    by, out = {}, {}
+    for k, r in (fmap or {}).items():
+        by.setdefault(k[:4], []).append(r)
+    for k, rs in by.items():
+        if len({(float(r['fee_total']), r.get('status') or '') for r in rs}) == 1:
+            out[k] = rs[0]
+    return out
+
+
 def attach(conn, rows, authority=None, inst='institute', course='course', quota='quota', category='category',
-           fee_field='fee', year_field='fee_year', base_year=2025, fmap=None, alt=None):
+           fee_field='fee', year_field='fee_year', base_year=2025, fmap=None, alt=None, siblings=False):
     """Overlay the 2026 fee on each row dict in place (rows keep their 2025 fee when there is none).
     authority: a fixed authority name, or None to read row['authority'].
     alt: optional (inst, course, quota) field names tried when the first names find no fee — the seat matrix
@@ -235,12 +247,17 @@ def attach(conn, rows, authority=None, inst='institute', course='course', quota=
     if fmap is None:
         auths = {authority} if authority else {r.get('authority') for r in rows}
         fmap = load_map(conn, auths)
+    sib = _sibling_index(fmap) if siblings else None
     for r in rows:
         f = lookup(fmap, authority or r.get('authority'), r.get(inst), r.get(course), r.get(quota),
                    r.get(category) or '')
         if not f and alt and r.get(alt[0]):
             f = lookup(fmap, authority or r.get('authority'), r.get(alt[0]), r.get(alt[1]) or r.get(course),
                        r.get(alt[2]) or r.get(quota), r.get(category) or '')
+        if not f and sib:
+            # founder 2026-12-10: a category with no fee line of its own (IP / EWS / SC seat new this year) takes
+            # the fee of the same college + course + quota when every other category there has one and the same fee
+            f = sib.get((authority or r.get('authority'), key(r.get(inst)), key(r.get(course)), key(r.get(quota))))
         if f:
             r[fee_field] = f['fee_total']
             r[year_field] = FEE_YEAR
