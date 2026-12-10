@@ -45,6 +45,18 @@ DME MP publishes one line per **candidate** (allotted or `NOT ALLOTTED`) plus a 
 2026 Round 1 provisional (29.10.2026): 3,972 lines — 1,110 allotted (1,099 MD/MS, 10 Diploma, 1 DNB), 2,862 not
 allotted; 893/893 opening-closing groups match.
 
+### Madhya Pradesh Round 2+ (`madhya_pradesh_r2.py`)
+    /usr/bin/python3 tools/results/madhya_pradesh_r2.py <allotment.pdf> <opening_closing.pdf> <out.json> [--prev <Round 1 rows.json>] [--round 2] [--status provisional|final]
+26 columns: candidate details + FIRST ROUND seat (6 cols) + SECOND ROUND seat (6 cols) + STATUS + NEED TO REPORT.
+`FRESH ALLOTTED` → fresh, `UPGRADED FROM FIRST ROUND` → upgraded (Round 1 seat in `prev_*`), `NOT UPGRADED` → retained
+(seat = Round 1 seat, category printed, report NO). Course codes `POSTDIP` / `POSTDNB`; cells wrap mid-word
+(`NON INST/`, `OTORHINOLARYNGOLOG Y`) → one spelling per value (Round 1 spellings from `--prev` win). The opening/closing
+PDF lists only fresh + upgraded seats; every group must match (count, opening/closing AI + state rank). Outputs the
+full ingest body (authority, round, status, title, published_on). `--prev` = staging dump of the loaded Round 1
+(`~/goocampus-news/routine/getres.py dme_mp "Round 1" …`; diploma/DNB rows are not in that dump).
+2026 Round 2 provisional (10.12.2026): 2,424 lines — 1,103 held (fresh 647 / upgraded 259 / retained 197; 1,093 MD/MS,
+9 Diploma, 1 DNB), 1,321 not allotted; 694/694 opening-closing groups match (906 = fresh + upgraded).
+
 ## Rajasthan (`rajasthan.py`)
     /usr/bin/python3 tools/results/rajasthan.py <allotment.pdf> <out.json> [--merit <ruhs_state_merit.json>] [--nbems <neet2026.json>]
 RUHS / SMS Medical College publishes notice pages + one line per **allotted** candidate (no not-allotted lines).
