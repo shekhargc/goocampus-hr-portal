@@ -273,7 +273,8 @@ def seat_matrix_authority(body):
     """pg_seat_matrix.counselling_body → the pg_cutoffs authority whose fees apply."""
     b = (body or '').strip()
     if '— State Counselling' in b or '- State Counselling' in b:
-        return b.split('—')[0].split(' - ')[0].strip()
+        st = b.split('—')[0].split(' - ')[0].strip()
+        return 'Jammu and Kashmir' if st == 'Jammu & Kashmir' else st    # the cut-offs' own spelling
     if b.upper().startswith('MCC') or b.upper().startswith('ALL INDIA MCC'):   # bodies are 'All India MCC — …'
         return 'MCC (All India)'
     return b

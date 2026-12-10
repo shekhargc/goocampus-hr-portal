@@ -65,7 +65,9 @@ def cutoff_authority(code):
         return 'MCC (All India)'
     from pg_admin.authorities import get_authority
     a = get_authority(code) or {}
-    return (a.get('state') if isinstance(a, dict) else a[2]) or ''
+    st = (a.get('state') if isinstance(a, dict) else a[2]) or ''
+    # the 2025 cut-offs spell J&K 'Jammu and Kashmir' (authority list: 'Jammu & Kashmir') — founder 2026-12-10
+    return 'Jammu and Kashmir' if st == 'Jammu & Kashmir' else st
 
 
 def _qn(q):
