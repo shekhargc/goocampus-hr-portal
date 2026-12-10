@@ -127,3 +127,9 @@ All four: 0 AIR mismatches at ingest (AIR printed on every row).
   printed without a merit no. are not kept). "Final Provisional … In-Service … 20% In-Service Quota" (08.12.2026) →
   'PGM-CET CAP Round 3 In-Service Final Provisional State Merit List' (63 rows; own name so the Round 1 in-service list
   stays). All three: 0 AIR mismatches at ingest.
+
+## 2026-12-10 check
+- Jharkhand inbox 2539 (Round 3 Final State Merit List) was already loaded on 09.12 from the same file; re-read today:
+  353 rows identical — nothing re-posted.
+- Telangana inbox 2541 (KNRUHS, 10.12.2026) is "List of not reported in-service candidates after free exit" — one
+  candidate with a Phase 2 seat, no merit list → not loaded (its seat is on the in-service mop-up vacancy list).

@@ -560,3 +560,14 @@ INTAKE and every Round 1 line printed, seat-cell colours, columns = TOTAL row, t
 (VACANT / 1R-OLC / SF1 / 2RC) = p4, p4 rows + columns, OM red = OM SF, OM blue = OM VACANT, CAT + POOL = reserved VACANT,
 reserved SF = 0. 2026: 51 seats / 49 rows / 12 hospitals — Post-MBBS DNB 30 (OM 3 + reserved 27 = 22 CAT + 5 CAT-POOL) +
 Post-MBBS Diploma 21 (OM 6 = 3 SF + 3 vacant, reserved 15); new_in_round 0.
+
+## Telangana in-service mop-up vacancies (`telangana_mopup.py`) — 2026-12-10
+    /usr/bin/python3 tools/seat_matrix/telangana_mopup.py <mopup.pdf> <round2_body_dump.json> <cutoffs2025.json> <out.json>
+KNRUHS CQ "Vacancies for Mop Up Phase of Counselling" (10.12.2026, inbox 2543, file title "Vacancies_for_P3"), same
+code layout as Phase 2. Every line is FEE 'S' (in-service mop-up, news 698) — the reader stops on any NS line. Own body
+"Telangana — In-Service Mop-Up — State Counselling" (round_no 3, list_type vacancy, tab label "In-service Mop-Up",
+public note "in-service candidates only"); Round 1 / Round 2 bodies untouched. 329 seats (In-service 307 + Muslim
+minority 22), 299 lines, 41 colleges (all matched in the College Database, incl. AIMD = Arundathi, now named in
+tools/results/telangana.py); 16 seats not on the Phase 2 list (freed after Phase 2, e.g. the not-reported in-service
+candidate of the 10.12 free-exit list, inbox 2541 — that 1-row list is not a merit list and is not loaded).
+round_label is cut at 80 characters by the ingest — keep it short.
