@@ -74,6 +74,32 @@ def _note_col(conn):
     return _NOTE_OK['v']
 
 
+
+def _body_kind(body):
+    """Which kind of seat list a body is, for pairing a later round with ITS Round 1 file (2026-12-10: TG/AP have a
+    State (CA) and a Management Quota Round 1 file in the same section; the vacancy rounds were paired with MQ)."""
+    b = (body or '').lower()
+    if 'in-service' in b or 'in service' in b or 'inservice' in b:
+        return 'inservice'
+    if 'management' in b:
+        return 'mq'
+    if 'nri' in b:
+        return 'nri'
+    return 'state'
+
+
+def _round1_base(cands, body):
+    """Round 1 seat total to show as "X in Round 1 →" for a later-round body, or None when not certain.
+    One Round 1 file in the section → it (as before), except an in-service-only list, which has no like base.
+    Several → only the one of the same kind (CA ↔ CA, MQ ↔ MQ); ambiguous or none → None."""
+    if not cands:
+        return None
+    k = _body_kind(body)
+    same = [n for kind, n in cands if kind == k]
+    if len(cands) == 1:
+        return None if (k == 'inservice' and cands[0][0] != 'inservice') else cands[0][1]
+    return same[0] if len(same) == 1 else None
+
 def _rounds(conn, year):
     """Every counselling round with a seat list, per authority (founder 2026-11-11): round 1 = the full
     matrices (current cards), later rounds = the vacancy lists stored with superseded=2.
@@ -111,7 +137,8 @@ def _rounds(conn, year):
     r1 = {}
     for x in src:
         if x['round_no'] == 1:
-            r1[(x['authority_code'], x['section'])] = seats(x['counselling_body'], x['section'])[0]
+            r1.setdefault((x['authority_code'], x['section']), []).append(
+                (_body_kind(x['counselling_body']), seats(x['counselling_body'], x['section'])[0]))
     out, idx = [], {}
     for x in src:
         k = (x['authority_code'], x['round_no'])
@@ -136,7 +163,8 @@ def _rounds(conn, year):
             'college_count': cc,
             'dnb_seats': dn, 'has_pdf': bool(x['has_pdf']), 'uploaded_at': str(x['uploaded_at'] or '')[:16],
             'new_in_round_seats': nr if x['round_no'] > 1 else 0,
-            'round1_seats': r1.get((x['authority_code'], x['section'])) if x['round_no'] > 1 else None})
+            'round1_seats': _round1_base(r1.get((x['authority_code'], x['section'])), x['counselling_body'])
+                            if x['round_no'] > 1 else None})
     return out
 
 
