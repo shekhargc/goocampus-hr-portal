@@ -12,6 +12,10 @@
   --list dnb  Post-MBBS DNB / DNB-diploma Round 1, in-service only (Notification 282-BOPEE, 30-11-2026) → loaded as
       its own list 'Round 1 (DNB)' (round_order 1), section 'dnb', hospital = the printed institution code as
       published (founder rule: DNB hospitals as printed, never matched).
+  --list dnb2 Post-MBBS DNB / DNB-diploma Round 2 (Notification 291-BOPEE, 11-12-2026) → 'Round 2 (DNB)' (round_order 2),
+      same columns as dnb + U/A DISCIPLINE | U/A INSTITUTION | CAT-SLI, read like --list r2 (printed earlier seat =
+      the joined Round 1 (DNB) seat → upgraded; --prev = the loaded Round 1 (DNB) rows). Cells can wrap after the
+      hyphen of a hospital code ('GMC&AH- ANANTNAG') → the space is dropped.
 Roll numbers and names are read only to find the table width and are never kept: the output holds the UT rank, the
 NEET rank, the seat and the categories.
 rank = UT RANK (J&K state merit rank; Round 2 = the revised merit list of 14-11-2026), rank_ai = NEET RANK.
@@ -23,8 +27,8 @@ Seat → quota/category in the 2025 J&K cut-off spellings (as the seat matrix br
 Checks (stop on failure): table headings, SNO 1..N, UT rank strictly ascending, every value in the maps, ranks
 numeric; r1 also against the stored Round 1 seat matrix (college × course × quota never above its seats).
 Run with /usr/bin/python3 (PyMuPDF):
-    jammu_kashmir.py --list r1|r2|dnb <selection_list.pdf> <out.json> [--prev <round1 out.json>] [--seat-matrix <smraw.json>]"""
-import json, os, sys, collections
+    jammu_kashmir.py --list r1|r2|dnb|dnb2 <selection_list.pdf> <out.json> [--prev <round1 out.json>] [--seat-matrix <smraw.json>]"""
+import json, os, re, sys, collections
 import fitz
 
 args = sys.argv[1:]
@@ -32,7 +36,7 @@ opt = {}
 for k in ('--list', '--prev', '--seat-matrix'):
     if k in args:
         i = args.index(k); opt[k] = args[i + 1]; del args[i:i + 2]
-if len(args) != 2 or opt.get('--list') not in ('r1', 'r2', 'dnb'):
+if len(args) != 2 or opt.get('--list') not in ('r1', 'r2', 'dnb', 'dnb2'):
     raise SystemExit(__doc__)
 PDF, OUT = args
 LIST = opt['--list']
@@ -70,7 +74,8 @@ DNB_COURSE = {'Anaesthesiology': 'Anaesthesiology', 'Dermatology, Venereology an
               'Orthopaedics': 'Orthopaedics', 'Paediatrics': 'Paediatrics', 'Psychiatry': 'Psychiatry'}
 DNB_DIPLOMA = {'Paediatrics': 'Diploma in Child Health / Paediatrics',
                'Obstetrics and Gynaecology': 'Diploma in Obstetrics and Gynaecology',
-               'Radio Diagnosis': 'Diploma in Radio Diagnosis'}
+               'Radio Diagnosis': 'Diploma in Radio Diagnosis',
+               'Ophthalmology': 'Diploma in Ophthalmology'}  # as the J&K DNB seat-matrix bodies
 DNB_HOSP = {'GMC&AH-ANANTNAG', 'AHGMC-BARAMULLA', 'JLNMH-SRINAGAR', 'GMC-HANDWARA', 'SKIMS-SRINAGAR', 'GMC-UDHAMPUR',
             'SKIMSMC-SRINAGAR', 'GH-JAMMU', 'DH-PULWAMA', 'GMC&AH-RAJOURI', 'GMC-SRINAGAR', 'GH-GANDHINAGAR'}
 GOV_CAT = {'OM': 'OM', 'EWS': 'EWS', 'SC': 'SC', 'OBC': 'OBC', 'RBA': 'RBA', 'STK': 'STK', 'STL': 'STL',
@@ -83,10 +88,15 @@ HEAD_R1 = ['SNO', 'ROLL NO', 'NAME', 'GENDER', 'CAT', 'SCAT', 'NEET RANK', 'UT R
 HEAD_R2 = ['S NO', 'ROLL NO', 'NAME', 'GENDER', 'CAT', 'SCAT', 'NEET RANK', 'UT RANK (REVISED)', 'DISCIPLINE', 'INSTITUTION',
            'CAT-SLI', 'U/A DISCIPLINE', 'U/A INSTITUTION', 'CAT-SLI']
 HEAD_DNB = ['SNO', 'ROLL NO ID', 'NAME', 'GENDER', 'CAT', 'SCAT', 'NEET RANK', 'UT RANK', 'DISCIPLINE', 'INSTITUTION', 'CAT-SLI', 'R-17']
+HEAD_DNB2 = HEAD_DNB[:11] + ['U/A DISCIPLINE', 'U/A INSTITUTION', 'CAT-SLI']
 META = {'r1': ('Round 1', 1, '2026-11-03', 'MD/MS/PGD Round 1 Provisional Selection List (Notification 250-BOPEE)', HEAD_R1),
         'r2': ('Round 2', 2, '2026-11-23', 'MD/MS/PGD Round 2 Provisional Selection List (Notification 275-BOPEE)', HEAD_R2),
         'dnb': ('Round 1 (DNB)', 1, '2026-11-30', 'Post-MBBS DNB / DNB Diploma Round 1 Provisional Selection List '
-                '(Notification 282-BOPEE)', HEAD_DNB)}
+                '(Notification 282-BOPEE)', HEAD_DNB),
+        'dnb2': ('Round 2 (DNB)', 2, '2026-12-11', 'Post-MBBS DNB / DNB Diploma Round 2 Provisional Selection List '
+                 '(Notification 291-BOPEE)', HEAD_DNB2)}
+TWO = LIST in ('r2', 'dnb2')   # printed earlier seat + U/A seat
+DNBL = LIST in ('dnb', 'dnb2')
 ROUND, RORDER, PUB, TITLE, HEAD = META[LIST]
 
 doc = fitz.open(PDF)
@@ -112,7 +122,8 @@ if ut != sorted(ut) or len(set(ut)) != len(ut):
 
 def seat(disc, inst, cat):
     """printed seat → (institute_raw, institute, course_raw, course, section, quota, category, category_raw)."""
-    if LIST == 'dnb':
+    if DNBL:
+        inst = re.sub(r'-\s+', '-', inst)
         kind = 'DNB' if disc.startswith('Post MBBS DNB ') else ('Diploma' if disc.startswith('Post MBBS Diploma ') else None)
         sub = disc.split(' ', 3)[-1] if kind else ''
         if not kind or sub not in (DNB_COURSE if kind == 'DNB' else DNB_DIPLOMA):
@@ -153,7 +164,7 @@ for x in lines:
     if not air.isdigit():
         raise SystemExit(f'SNO {sno}: NEET rank not numeric')
     air = int(air)
-    if LIST == 'r2':
+    if TWO:
         new = seat(x[11], x[12], x[13])
         old = seat(x[8], x[9], x[10]) if x[8] else None
     else:
@@ -166,13 +177,15 @@ for x in lines:
            'allotted_category_raw': acat_raw, 'candidate_category': cat + (f'/{scat}' if scat else ''), 'remarks': ''}
     if inst:
         row['institute'] = inst
-    if LIST != 'r2' and x[11]:
+    if not TWO and x[11]:
         row['remarks'] = f'R-17: {x[11]}'
-    if LIST == 'r2':
+    if TWO:
         p = prev.get(air)
         if old:
             if not p or (p['institute_raw'], p['course_raw']) != (old[0], old[2]):
                 raise SystemExit(f'SNO {sno}: printed earlier seat is not our Round 1 seat of NEET rank {air}')
+            if LIST == 'dnb2' and p.get('rank') not in (None, rank):   # dnb2: same UT rank list as Round 1 (DNB)
+                raise SystemExit(f'SNO {sno}: UT rank differs from the Round 1 row of NEET rank {air}')
             row.update(round_status='upgraded', prev_quota_raw=old[7], prev_quota=old[5], prev_institute_raw=old[0],
                        prev_course_raw=old[2], prev_course=old[3])
             if old[1]:
@@ -213,8 +226,8 @@ out = {'authority_code': 'jk_bopee', 'year': '2026-27', 'round': ROUND, 'round_o
                  'Management/Hindu Minority/NRI quota. '
                  + ('Round 2 prints new and upgraded seats only (U/A columns); an upgrade prints the joined Round 1 '
                     'seat. Candidates who kept their Round 1 seat are not printed and stay on their Round 1 row. '
-                    if LIST == 'r2' else '')
-                 + ('In-service Post-MBBS DNB / DNB-diploma seats; hospitals as printed. ' if LIST == 'dnb' else '')
+                    if TWO else '')
+                 + ('In-service Post-MBBS DNB / DNB-diploma seats; hospitals as printed. ' if DNBL else '')
                  + 'Reader: tools/results/jammu_kashmir.py.'),
        'rows': rows, 'checks': checks}
 json.dump(out, open(OUT, 'w'), ensure_ascii=False)

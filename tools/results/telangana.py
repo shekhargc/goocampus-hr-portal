@@ -16,14 +16,20 @@ are never read into the output; roll numbers are used only to look up the state 
 - candidate_category = CAT (+ ' MSM' when MIN says MSM, + ' PH' when PH says PHO).
 Strict: anything unexpected -> SystemExit.
 Usage: /usr/bin/python3 telangana.py <allotment.pdf> <knruhs_cq_merit.json> <out.json> [--prev <phase-1 rows.json>]
-(--prev = Phase 2 list: 'COLLEGE WISE ALLOTMENT LIST IN SECOND PHASE', tags -P1/-P2 → round_status)"""
+(--prev = Phase 2 list: 'COLLEGE WISE ALLOTMENT LIST IN SECOND PHASE', tags -P1/-P2 → round_status)
+       telangana.py <mopup.pdf> <merit.json> <out.json> --prev <loaded Round 2 rows.json> --mopup
+(--mopup = 'COLLEGE WISE ALLOTMENT LIST IN MOP UP PHASE OF COUNSELLING FOR IN-SERVICE CANDIDATES' (11.12.2026, inbox
+ 2561): every seat held after the in-service mop-up. -P1/-P2 = seat kept from Phase 1/2 (checked = the loaded Round 2
+ seat → retained), -P3 = allotted in the mop-up (in-service 'S' only; upgraded when the AIR held a Round 2 seat, else
+ fresh). Loaded as its own round 'Round 3 (In-service Mop-Up)' (round_order 3); Rounds 1 and 2 are never touched.
+ Round 2 seats missing from the list (not joined / free exit) are counted in checks.)"""
 import sys, os, re, json, collections
 import fitz
 
 ROLL = re.compile(r'^2666\d{7}$')
 HEAD = ['RANK', 'ROLL_NO', 'SCORE', 'CANDIDATE_NAME', 'CAT', 'SX', 'MIN', 'PH', 'Adm', 'Details']
 CATS = {'OC', 'BCA', 'BCB', 'BCC', 'BCD', 'BCE', 'SC1', 'SC2', 'SC3', 'ST', 'EWS'}
-ADM = re.compile(r'^(NS|S)-((?:OPEN|BC[A-E]|SC[1-3]|ST|EWS|BC-POOL)-(?:GEN|FEM)(?:-PHO)?|MIN-(?:GEN|FEM)-MSM(?:-PHO)?)(-MRC)?-P([12])$')
+ADM = re.compile(r'^(NS|S)-((?:OPEN|BC[A-E]|SC[1-3]|ST|EWS|BC-POOL)-(?:GEN|FEM)(?:-PHO)?|MIN-(?:GEN|FEM)-MSM(?:-PHO)?)(-MRC)?-P([123])$')
 QUOTA = {'NS': 'Govt Quota - Non Service-Local', 'S': 'Govt Quota - Service-Local'}
 COLLEGES = {   # COLL code -> standard name (same names as the Telangana seat matrix, tools/seat_matrix/telangana.py)
     'AIMD': 'Arundathi Institute of Medical Sciences, Dundigal',   # first seen Phase 2 (25.11.2026), printed name
@@ -89,21 +95,26 @@ SHEET = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pg
 
 def main():
     args = sys.argv[1:]
-    PREV = None
+    PREV, MOPUP = None, '--mopup' in args
+    if MOPUP:
+        args.remove('--mopup')
     if '--prev' in args:          # Phase 2: the loaded Phase-1 rows ({"rows": [...]}) → round_status
         i = args.index('--prev'); PREV = args[i + 1]; del args[i:i + 2]
     if len(args) != 3:
         raise SystemExit(__doc__)
     pdf, merit_path, out = args
-    PHASE = 2 if PREV else 1
+    if MOPUP and not PREV:
+        raise SystemExit('--mopup needs --prev <loaded Round 2 rows>')
+    PHASE = 3 if MOPUP else (2 if PREV else 1)
     approved = {c['course'] for c in json.load(open(SHEET))['courses']}
     assert {v[1] for v in COURSES.values()} <= approved
     merit = {r['roll']: r for r in json.load(open(merit_path))['rows']}
     d = fitz.open(pdf)
     t0 = ' '.join(d[0].get_text().split())
     for need in ('KALOJI NARAYANA RAO UNIVERSITY OF HEALTH SCIENCES', 'COMPETENT AUTHORITY QUOTA FOR THE AY 2026-27',
-                 'COLLEGE WISE REVISED ALLOTMENT LIST IN FIRST PHASE OF COUNSELLING' if PHASE == 1 else
-                 'COLLEGE WISE ALLOTMENT LIST IN SECOND PHASE OF COUNSELLING'):
+                 {1: 'COLLEGE WISE REVISED ALLOTMENT LIST IN FIRST PHASE OF COUNSELLING',
+                  2: 'COLLEGE WISE ALLOTMENT LIST IN SECOND PHASE OF COUNSELLING',
+                  3: 'COLLEGE WISE ALLOTMENT LIST IN MOP UP PHASE OF COUNSELLING FOR IN-SERVICE CANDIDATES'}[PHASE]):
         if need not in t0:
             raise SystemExit('title changed: missing ' + need)
     last = ' '.join(d[-1].get_text().split())
@@ -194,6 +205,32 @@ def main():
                     link['P2 tag but same seat as Phase 1'] += 1
             r['round_status_raw'] = f"P{r['_phase']}"
             link[r['round_status']] += 1
+    if PHASE == 3:      # -P1/-P2 = seat kept (must be the loaded Round 2 seat), -P3 = allotted in the mop-up
+        prev = {int(p['rank_ai']): p for p in json.load(open(PREV))['rows']}
+        for r in rows:
+            p = prev.get(r['rank_ai'])
+            same = bool(p) and (p['institute_raw'], p['course'], p['quota']) == (r['institute_raw'], r['course'], r['quota'])
+            if r['_phase'] < 3:
+                if not same:
+                    raise SystemExit(f"AIR {r['rank_ai']}: tagged P{r['_phase']} but not the loaded Round 2 seat")
+                r['round_status'] = 'retained'
+            else:
+                if not r['quota_raw'].startswith('S-'):
+                    raise SystemExit(f"AIR {r['rank_ai']}: mop-up (P3) seat that is not in-service")
+                if p and not same:
+                    r['round_status'] = 'upgraded'
+                    r.update(prev_quota_raw=p['quota_raw'], prev_quota=p['quota'], prev_institute_raw=p['institute_raw'],
+                             prev_course_raw=p['course_raw'], prev_course=p['course'])
+                elif p:
+                    raise SystemExit(f"AIR {r['rank_ai']}: P3 tag but the same seat as Round 2")
+                else:
+                    r['round_status'] = 'fresh'
+            r['round_status_raw'] = f"P{r['_phase']}"
+            link[r['round_status']] += 1
+        here = {r['rank_ai'] for r in rows}
+        gone = [p for a, p in prev.items() if a not in here]
+        link['round2_seats_not_in_list'] = len(gone)
+        link['round2_seats_not_in_list_by_quota'] = dict(collections.Counter(p['quota'] for p in gone))
     for r in rows:
         r.pop('_phase', None)
     if len(rows) != text_rolls:
@@ -207,9 +244,24 @@ def main():
               'by_section': dict(collections.Counter(r['section'] for r in rows)),
               'by_category': dict(collections.Counter(r['allotted_category'] for r in rows).most_common()),
               'mrc_rows': sum(1 for r in rows if r['remarks'] == 'MRC'),
-              'air_equals_merit_air': len(rows), **dict(stat), 'link_to_phase_1': dict(link),
+              'air_equals_merit_air': len(rows), **dict(stat), ('link_to_round_2' if PHASE == 3 else 'link_to_phase_1'): dict(link),
               'rank': [min(r['rank'] for r in rows), max(r['rank'] for r in rows)],
               'rank_ai': [min(r['rank_ai'] for r in rows), max(r['rank_ai'] for r in rows)]}
+    if PHASE == 3:
+        body = {'authority_code': 'knruhs', 'round': 'Round 3 (In-service Mop-Up)', 'round_order': 3, 'status': 'final',
+                'title': 'KNRUHS Telangana PG Medical 2026 — Competent Authority Quota, In-service Mop-Up College-wise '
+                         'Allotment List',
+                'published_on': checks['date'], 'source_file_name': os.path.basename(pdf),
+                'notes': ('KNRUHS CQ (convenor) college-wise allotment list in the MOP-UP phase for IN-SERVICE candidates '
+                          '(11.12.2026). Lists every seat held after the mop-up: Adm Details -P1/-P2 = seat kept from '
+                          'Phase 1/2 (retained, checked = loaded Round 2 seat), -P3 = allotted in the mop-up (in-service '
+                          'only; upgraded if the candidate held a Round 2 seat, else fresh). KNRUHS prints neither '
+                          '"provisional" nor "final" (stored as final, like Phases 1-2). rank = state merit rank (CQ final '
+                          'merit list + all addenda), rank_ai = printed NEET PG rank. No names, gender or roll numbers stored.'),
+                'rows': rows, 'checks': checks}
+        json.dump(body, open(out, 'w'), indent=1, ensure_ascii=False)
+        print(out); print(json.dumps(checks, indent=1, ensure_ascii=False))
+        return
     if PHASE == 2:
         body = {'authority_code': 'knruhs', 'round': 'Round 2', 'round_order': 2, 'status': 'final',
                 'title': 'KNRUHS Telangana PG Medical 2026 — Competent Authority Quota, Phase 2 College-wise Allotment List',

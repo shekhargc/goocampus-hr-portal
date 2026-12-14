@@ -347,3 +347,19 @@ neet_result/neet2026.json; then `MERIT_OUT=… sm4_tn_build.py` from the stored 
 Team Excel: `cutoff_excel.py … --both-ranks "TN merit rank"` (AIR columns first, then the TN merit rank).
     /usr/bin/python3 tools/results/tamil_nadu_r2.py <gq.pdf> <mq.pdf> <out.json> --r1 <tn_r1_rows.json>
         [--gq-bridge dmer_tn_gq.json --mq-bridge dmer_tn_mq.json] [--seat-matrix <TN R2 matrix dump.json>]
+
+## 2026-12-14 routine (inbox 2553 / 2554 / 2561)
+- **J&K DNB Round 2** (`jammu_kashmir.py --list dnb2 <2554.pdf> <out.json> --prev <loaded Round 1 (DNB) rows>`): BOPEE
+  Notification 291-BOPEE (11-12-2026) "Provisional Selection List … DNB Courses 2026 after 2nd round" → own round
+  `Round 2 (DNB)` (round_order 2, provisional, section dnb, hospitals as printed). Same columns as the Round 1 DNB list +
+  U/A seat (read like `--list r2`); hospital codes wrapped after the hyphen ('GMC&AH- ANANTNAG') are re-joined. 11 seats:
+  5 upgraded (printed earlier seat = loaded Round 1 (DNB) seat, same UT rank + NEET rank), 6 fresh (2 held a Round 1
+  seat they did not join). 7 seats on the DNB Round 2 matrix body, 3 = seats freed by this round's upgrades.
+- **J&K DNB Round 2 seat matrix re-post** (inbox 2553): same file as inbox 2540 (09-12-2026) + one trailing byte; text,
+  colours and drawings identical on all 4 pages → nothing re-loaded.
+- **Telangana in-service mop-up** (`telangana.py <2561.pdf> <merit.json> <out.json> --prev <loaded Round 2 rows> --mopup`):
+  KNRUHS CQ "COLLEGE WISE ALLOTMENT LIST IN MOP UP PHASE OF COUNSELLING FOR IN-SERVICE CANDIDATES" (11-12-2026) → own
+  round `Round 3 (In-service Mop-Up)` (round_order 3, final like Phases 1-2). Lists every seat held: 1,429 = P1/P2
+  retained 1,415 (each = loaded Round 2 seat) + P3 14 (12 upgraded, 2 fresh; all in-service). 91 Round 2 seats are
+  not on the list (90 non-service, 1 in-service: not joined / free exit). P3 seats: 10 on the mop-up matrix body, 4 =
+  seats freed by mop-up upgrades. Merit JSON rebuilt from inbox 1689 (+1702) + 1729 + 1950 + 1979 = 3,626 rows.
