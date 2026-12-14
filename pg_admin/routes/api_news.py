@@ -676,11 +676,19 @@ def counselling_status(conn, code, today=None, headings=None):
                 hold_start[k0] = r['start_date']
             hs = _src(r)            # newest source notice among the round's held rows (None if any held row has none)
             hold_src[k0] = None if (hs is None or hold_src.get(k0, 0) is None) else max(hold_src.get(k0, 0), hs)
+    # OPEN-ENDED (2026-12-14, Haryana R3 choice filling "until further orders"): a started step with no end date whose
+    # label/note says "until further orders/notice" (and is not on hold) stays live with open_ended=True — it read
+    # "Round 3 done" because a blank end date fell back to the start date.
+    opens = set()
     for r in rows:
         if r['event'] not in STEP_ORDER:
             continue
         k = (r['round'] or '', r['event'])
         s0, e0 = r['start_date'], r['end_date'] or r['start_date']
+        _lab = (r.get('label') or '')
+        if (not r['end_date'] and 'on hold' not in _lab.lower()
+                and re.search(r'until further (order|notice)', (_lab + ' ' + (r.get('note') or '')).lower())):
+            opens.add(k)
         cur = steps.get(k)
         rev = CAL.as_json_row(r)['revised']   # date moved by a newer notice (website "was …" tag)
         if cur:
@@ -729,6 +737,9 @@ def counselling_status(conn, code, today=None, headings=None):
         st = 'done' if v['end'] < today else ('live' if v['start'] <= today <= v['end'] else 'upcoming')
         if st != 'done' and v['end'] == today and _closed_today(v['time'], today):
             st = 'done'                       # closing time today already passed (IST)
+        is_open = (rnd, ev) in opens and v['end'] <= v['start']
+        if is_open:
+            st = 'live' if v['start'] <= today else 'upcoming'
         if ev in ('seat_processing', 'choice_locking') and rnd in result_out:
             st = 'done'
         # the loaded list counts only if it isn't OLDER than the step (website 2026-11-24: Rajasthan's 23 Nov
@@ -742,7 +753,8 @@ def counselling_status(conn, code, today=None, headings=None):
                 'status': st, 'news_id': v['news_id'], 'revised': v['revised'],
                 'on_hold': (rnd, ev) in holds, 'hold_reason': holds.get((rnd, ev)) or None,
                 # result list loaded on the portal → 'provisional' | 'final' (website: "Provisional result out")
-                'result_status': (published.get(rnd) or 'provisional') if by_list else None}
+                'result_status': (published.get(rnd) or 'provisional') if by_list else None,
+                'open_ended': is_open}
         rh = next((holds[k] for k in holds if k[0] == rnd and k[1] != ev), None)
         # only steps from the first held step onward wait on it — Punjab R3 registration (2–10 Dec, firm) read
         # "Revised dates awaited" because later steps were on hold (website 2026-12-07)
@@ -775,7 +787,8 @@ def counselling_status(conn, code, today=None, headings=None):
     live = [i for i in flat if i['status'] == 'live']
     nxt = next((i for i in flat if i['status'] == 'upcoming'), None)
     current = live[0] if live else None
-    dl = min((i for i in flat if i['status'] in ('live', 'upcoming')), key=lambda i: i['end'], default=None)
+    dl = min((i for i in flat if i['status'] in ('live', 'upcoming') and not i.get('open_ended')),
+             key=lambda i: i['end'], default=None)
     next_deadline = ({'date': dl['end'], 'label': dl['label'], 'round': dl['round'], 'time': dl['time'], 'note': dl['note'],
                       'news_id': dl['news_id'], 'heading': headings.get(dl['news_id'], ''),
                       'on_hold': dl['on_hold'], 'subject_to_hold': dl['subject_to_hold'],
@@ -801,7 +814,9 @@ def counselling_status(conn, code, today=None, headings=None):
                              'heading': headings.get(extra['news_id'], ''), 'on_hold': False,
                              'subject_to_hold': None, 'hold_reason': None}
     from datetime import date as _date
-    if current:
+    if current and current.get('open_ended'):
+        headline = f"{current['round'] + ': ' if current['round'] else ''}{current['label']} open until further orders"
+    elif current:
         headline = (f"{current['round'] + ': ' if current['round'] else ''}{current['label']} open"
                     f" — closes {_fmt_d(_date.fromisoformat(current['end']))}")
     elif nxt:
