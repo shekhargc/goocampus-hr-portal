@@ -571,3 +571,32 @@ minority 22), 299 lines, 41 colleges (all matched in the College Database, incl.
 tools/results/telangana.py); 16 seats not on the Phase 2 list (freed after Phase 2, e.g. the not-reported in-service
 candidate of the 10.12 free-exit list, inbox 2541 — that 1-row list is not a merit list and is not loaded).
 round_label is cut at 80 characters by the ingest — keep it short.
+
+## Tripura Round 3 (`tripura_round3.py`) — 2026-12-14
+    /usr/bin/python3 tools/seat_matrix/tripura_round3.py <round3.pdf> <round1_rows.json> <round2_rows.json> <cutoffs2025.json> <out.json>
+Body "Tripura — Round 3 — State Counselling" (authority `dme_tripura`, round_no 3, list_type vacancy). "Seat Matrix of Round-3 …
+DATE- 13-12-2026" (inbox 2559, news 710, sha256 pinned): five tables again (AGMC, TMC, IGM Hospital NBEMS diplomas, Modern
+Psychiatric Hospital DNB, LGBRIMH Tezpur DNB Psychiatry). Maps from tripura.py + tripura_round2.py PROPOSED_COURSES (ast).
+new_in_round vs the larger of Round 1 / Round 2 per college + course (DNB lines 0 — the body dumps leave DNB out).
+Checks: sha256, title, headings, Sl No, row = Total, every table column = its Total line, grand total 46.
+2026: 46 seats / 39 rows (AGMC 29, TMC 10, IGM diplomas 5, DNB 2); 13 lines printed 0; new_in_round 0.
+
+## Puducherry Round 3 vacancies (`puducherry_round3.py`) — 2026-12-14
+    /usr/bin/python3 tools/seat_matrix/puducherry_round3.py <vacancy.pdf> <round1_rows.json> <round2_rows.json> <cutoffs2025.json> <out.json>
+Body "Puducherry — Round 3 — State Counselling" (authority `centac`, round_no 3, list_type vacancy, tab label "Round 3 Vacancies").
+CENTAC "LIST OF VACANCIES IN PG MEDICAL COURSES AFTER ROUND 2)" dated 12-12-2026 (inbox 2549, text layer, sha256 pinned):
+IGMC&RI / PIMS / SMVMC Government Quota (GEN OBC MBC EBC BCM SC ST BT | Total | PWD FF ESM MSP) + PIMS / SMVMC Management Quota
+(Total only); SVMC not printed; no grand total → every GQ line's categories = its Total + a text-layer re-add. Labels as the
+earlier Puducherry bodies (Management Quota category OPEN); horizontal seats counted, not stored; cutoff_category blanked
+(as the Round 2 vacancy body). 2026: 81 seats / 58 rows (GQ 32 = IGMCRI 6 + PIMS 11 + SMVMC 15; MQ 49 = PIMS 15 + SMVMC 34);
+horizontal PWD 8 / FF 3 / ESM 1 / MSP 2, of which 3 sit on Total-0 lines (PIMS Pathology MSP, SMVMC Gen Med + Ortho PWD).
+
+## Rajasthan added seats Round 3 — Sudha Medical College (`rajasthan_added_r3.py`) — 2026-12-14
+    /usr/bin/python3 tools/seat_matrix/rajasthan_added_r3.py <sudha_r3.pdf> <round3_smraw.json> <cutoffs2025.json> <out.json>
+Body "Rajasthan — Added seats (Round 3) — State Counselling" (authority `ruhs`, round_no 3, list_type `additional` like
+Kerala's added-seats body, tab label "Round 3 Added Seats"), new_in_round = seats. RUHS "Round - 3 Provisional Seat Matrix …
+Seats of Sudha Medical College 12.12.2026" (inbox 2555, news 707). The 04.12 Round 3 vacancy body is untouched; the printed
+all-college columns (private total / AI / State / Mgmt and Govt+Society+RUHS+Pvt per course) are checked = Round 3 body +
+Sudha (private = AI + State + Mgmt rows not of a Government Institute; smraw dump). College = College Database
+"Sudha Medical College and Hospital, Kota" (id 2681; new — no 2025 cut-off). 2026: 44 seats / 29 rows (AI 15, State 22,
+Mgmt 7) in 11 courses. Fees (inbox 2556) loaded into pg_fees with replace:false (29 lines, RJ full first-year convention).

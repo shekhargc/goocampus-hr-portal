@@ -20,6 +20,17 @@ APP NO, NAME and ROLL are NEVER put in the output (the roll is used in memory on
   becomes '-FF' / '-PwD' / '-MSP' / '-ESM', as 2025 'UGE-FF'); candidate_category = APPLIED CATEGORY as printed.
 - remarks = ROUND STATUS (FRESH ...).
 Strict: anything unexpected -> SystemExit.
+
+ADMITTED list (2026-12-14): "PG MEDICAL ADMITTED LIST - ROUND n - (2026 - 2027)" (CENTAC, e.g. Round 2 dated 12-12-2026,
+inbox 2550) has the same sections and table, but the score column is headed NEET SCORE and the last column STATUS =
+the round in which the candidate was admitted (FIRST / SECOND). It lists every candidate holding a seat after round n
+(admitted in Round 1 and kept, or admitted from this round). Read with --admitted; rank (state merit) and the
+round_status come from the LOADED allotment rounds of the same quota list by printed AIR (--bridge r1.json,r2.json =
+getres.py dumps): SECOND -> the round-n allotment line with the same AIR and the same seat (FRESH -> fresh,
+UPGRADED / TRANSFER -> upgraded); FIRST -> a Round 1 line with the same AIR and seat must exist; status = the round-n
+line of the same seat (RETAINED -> retained, UPGRADED = category-only upgrade on the same seat -> upgraded), else
+retained. The printed allotted category must equal that line's.
+    /usr/bin/python3 puducherry.py <admitted.pdf> <out.json> --admitted --bridge <r1_rows.json>,<r2_rows.json>
 """
 import sys, os, re, json, collections, base64
 import fitz
@@ -30,7 +41,8 @@ INT = re.compile(r'^\d+$')
 SUBS = {'FF': 'FF', 'PWD': 'PwD', 'PwD': 'PwD', 'MSP': 'MSP', 'ESM': 'ESM', 'TELUGU': 'TELUGU'}
 ACAT = re.compile(r'^(GEN|GENERAL|OBC|MBC|SC|ST|EBC|BCM|BT|EWS)(/(FF|PWD|PwD|MSP|ESM|TELUGU))?$')
 CAT = re.compile(r'^([UA])(GE|OB|MB|SC|ST|EB|BM|BT|EW)(/(FF|PWD|PwD|MSP|ESM|TELUGU))?$')
-STATUS = {'FRESH', 'UPGRADED', 'RETAINED', 'SAME', 'ALLOTTED', 'TRANSFER'}   # TRANSFER: Round 2 (05.12.2026)
+STATUS = {'FRESH', 'UPGRADED', 'RETAINED', 'SAME', 'ALLOTTED', 'TRANSFER',   # TRANSFER: Round 2 (05.12.2026)
+          'FIRST', 'SECOND', 'THIRD'}                                       # admitted list: round admitted in
 QUOTA = {'GOVERNMENT QUOTA': ('Government Quota', 'GQ'), 'MANAGEMENT QUOTA': ('Management Quota', 'MQ'),
          'MANAGEMENT QUOTA (TELUGU MINORITY)': ('Management Quota-Telugu Minority', 'MQ')}
 COLLEGES = {   # printed -> name as printed (resolved by the portal name memory); listed so a new college stops the run
@@ -64,23 +76,34 @@ def cat_code(s):
     return m.group(1) + m.group(2) + ('-' + SUBS[m.group(4)] if m.group(4) else '')
 
 
-def read(path, gq_merit, mq_merit):
+def read(path, gq_merit, mq_merit, bridge=None):
     approved = {c['course'] for c in json.load(open(SHEET))['courses']}
     assert set(COURSES.values()) <= approved, set(COURSES.values()) - approved
     merit = {}
-    for kind, fp in (('GQ', gq_merit), ('MQ', mq_merit)):
-        m = json.load(open(fp))
-        if m['authority_code'] != 'centac' or 'final' not in m['notes'].lower():
-            raise SystemExit(f'{fp}: not a CENTAC final merit list')
-        merit[kind] = {r['roll']: r for r in m['rows']}
+    if bridge is None:
+        for kind, fp in (('GQ', gq_merit), ('MQ', mq_merit)):
+            m = json.load(open(fp))
+            if m['authority_code'] != 'centac' or 'final' not in m['notes'].lower():
+                raise SystemExit(f'{fp}: not a CENTAC final merit list')
+            merit[kind] = {r['roll']: r for r in m['rows']}
     d = fitz.open(path)
     t0 = ' '.join(d[0].get_text().split())
-    mt = re.search(r'ROUND (\d+) (PROVISIONAL|DRAFT|FINAL) ALLOTMENT LIST OF PG MEDICAL COURSES - \(2026 - 2027\)', t0)
-    if not mt:
-        raise SystemExit('page 1 title changed')
-    if mt.group(2) == 'DRAFT':
-        raise SystemExit('this is the DRAFT allotment list - not loaded')
-    rnd, status = int(mt.group(1)), mt.group(2).lower()
+    if bridge is None:
+        mt = re.search(r'ROUND (\d+) (PROVISIONAL|DRAFT|FINAL) ALLOTMENT LIST OF PG MEDICAL COURSES - \(2026 - 2027\)', t0)
+        if not mt:
+            raise SystemExit('page 1 title changed')
+        if mt.group(2) == 'DRAFT':
+            raise SystemExit('this is the DRAFT allotment list - not loaded')
+        rnd, status = int(mt.group(1)), mt.group(2).lower()
+        need_cols = ('SL', 'APP', 'NAME', 'ROLL', 'PERCENTILE', 'INDIA', 'APPLIED', 'ALLOTED', 'BRANCH', 'ROUND',
+                     'STATUS', 'RANK', 'CATEGORY')
+    else:
+        mt = re.search(r'PG MEDICAL ADMITTED LIST - ROUND (\d+) - \(2026 - 2027\)', t0)
+        if not mt:
+            raise SystemExit('page 1: not a CENTAC admitted list')
+        rnd, status = int(mt.group(1)), 'final'
+        need_cols = ('SL', 'APP', 'NAME', 'ROLL', 'SCORE', 'INDIA', 'APPLIED', 'ALLOTED', 'BRANCH', 'STATUS', 'RANK',
+                     'CATEGORY')
     rows, text_rolls, sections, dates, wrapped_name = [], 0, [], collections.Counter(), 0
     checks_merit = collections.Counter()
     sec = None
@@ -111,8 +134,7 @@ def read(path, gq_merit, mq_merit):
         if len(rank_w) != 1:
             raise SystemExit(f'p{p.number + 1}: header not found')
         hdr = ' '.join(w[4] for w in sorted(ws, key=lambda w: (round(w[1]), w[0])) if title_y(lines, title) < w[1] <= rank_w[0][1] + 1)
-        for need in ('SL', 'APP', 'NAME', 'ROLL', 'PERCENTILE', 'INDIA', 'APPLIED', 'ALLOTED', 'BRANCH', 'ROUND',
-                     'STATUS', 'RANK', 'CATEGORY'):
+        for need in need_cols:
             if need not in hdr.split():
                 raise SystemExit(f'p{p.number + 1}: column heading {need} missing')
         y_top = rank_w[0][1] + 4
@@ -159,20 +181,57 @@ def read(path, gq_merit, mq_merit):
             if sl != sec['n']:
                 raise SystemExit(f'{where}: SL NO {sl} != {sec["n"]} within the section')
             quota, mkind = QUOTA[title.group(1)]
-            mr = merit[mkind].get(a[4])
-            if mr is None:
-                raise SystemExit(f'{where}: candidate not in the {mkind} final merit list')
-            if mr['air'] != air or mr['score'] != score:
-                raise SystemExit(f'{where}: AIR / score differ from the {mkind} merit list')
-            checks_merit[f'{mkind} merit list: roll found, AIR + score agree'] += 1
-            if acat.split('/')[0].replace('GENERAL', 'GEN') != mr['category'].split('/')[0].replace('GENERAL', 'GEN'):
-                checks_merit[f'{mkind}: applied category differs from merit-list category'] += 1
-            rows.append({'sno': len(rows) + 1, 'rank': mr['state_rank'], 'rank_ai': air,
+            extra = {}
+            if bridge is None:
+                mr = merit[mkind].get(a[4])
+                if mr is None:
+                    raise SystemExit(f'{where}: candidate not in the {mkind} final merit list')
+                if mr['air'] != air or mr['score'] != score:
+                    raise SystemExit(f'{where}: AIR / score differ from the {mkind} merit list')
+                checks_merit[f'{mkind} merit list: roll found, AIR + score agree'] += 1
+                if acat.split('/')[0].replace('GENERAL', 'GEN') != mr['category'].split('/')[0].replace('GENERAL', 'GEN'):
+                    checks_merit[f'{mkind}: applied category differs from merit-list category'] += 1
+                state_rank = mr['state_rank']
+            else:
+                st = after[-1][4]
+                seat = (title.group(2), COURSES[key(branch)], quota)
+                src_round = 1 if st == 'FIRST' else rnd if st == {2: 'SECOND', 3: 'THIRD'}.get(rnd) else None
+                if src_round is None:
+                    raise SystemExit(f'{where}: status {st} in a Round {rnd} admitted list')
+                b = bridge[src_round].get((mkind, air))
+                if b is None:
+                    raise SystemExit(f'{where}: AIR not in the loaded Round {src_round} {mkind} allotment')
+                if (b['institute_raw'], b['course'], b['quota']) != seat:
+                    raise SystemExit(f'{where}: admitted seat differs from the Round {src_round} allotted seat')
+                checks_merit[f'{st}: same AIR + seat in the loaded Round {src_round} allotment'] += 1
+                state_rank = b['rank']
+                if st == 'FIRST':
+                    # kept the Round 1 seat; the Round n list shows it as RETAINED, or UPGRADED when only the
+                    # category improved on the same seat (e.g. UMB -> UGE) - that line's status + category win
+                    bn = bridge.get(rnd, {}).get((mkind, air))
+                    if bn is not None and (bn['institute_raw'], bn['course'], bn['quota']) == seat:
+                        b, src = bn, rnd
+                        rs = {'RETAINED': 'retained', 'UPGRADED': 'upgraded'}.get(bn['remarks'])
+                        if rs is None:
+                            raise SystemExit(f'{where}: FIRST admission but Round {rnd} status {bn["remarks"]!r}')
+                    else:
+                        src, rs = 1, 'retained'
+                        checks_merit[f'FIRST: not in the Round {rnd} allotment (kept Round 1 seat)'] += 1
+                else:
+                    src = rnd
+                    rs = {'FRESH': 'fresh', 'UPGRADED': 'upgraded', 'TRANSFER': 'upgraded'}.get(b['remarks'])
+                    if rs is None:
+                        raise SystemExit(f'{where}: Round {rnd} allotment status {b["remarks"]!r} for a {st} admission')
+                if b['allotted_category'] != cat_code(cat):
+                    raise SystemExit(f'{where}: allotted category differs from the Round {src} allotment line')
+                checks_merit[f'{st} -> Round {src} {b["remarks"]} (category agrees)'] += 1
+                extra = {'round_status': rs, 'round_status_raw': f'{st} (Round {src} allotment: {b["remarks"]})'}
+            rows.append({'sno': len(rows) + 1, 'rank': state_rank, 'rank_ai': air,
                          'quota_raw': title.group(1), 'quota': quota, 'institute_raw': title.group(2),
                          'institute': INSTITUTE_STD.get(title.group(2), ''),
                          'course_raw': branch, 'course': COURSES[key(branch)], 'section': 'mdms',
                          'allotted_category': cat_code(cat), 'allotted_category_raw': cat,
-                         'candidate_category': acat, 'remarks': after[-1][4],
+                         'candidate_category': acat, 'remarks': after[-1][4], **extra,
                          '_sl': sl, '_score': score})
         for w in body:
             if id(w) not in used:
@@ -215,15 +274,46 @@ def title_y(lines, m):
 
 def main():
     a = sys.argv[1:]
-    opt = {}
-    for k in ('--gq-merit', '--mq-merit'):
-        if k not in a:
+    opt, bridge = {}, None
+    if '--admitted' in a:
+        a.remove('--admitted')
+        if '--bridge' not in a:
             raise SystemExit(__doc__)
-        i = a.index(k); opt[k] = a[i + 1]; del a[i:i + 2]
+        i = a.index('--bridge'); files = a[i + 1].split(','); del a[i:i + 2]
+        bridge = {}
+        for n, fp in enumerate(files, 1):          # r1.json,r2.json -> rounds 1, 2
+            rs = json.load(open(fp))
+            rs = rs['rows'] if isinstance(rs, dict) else rs
+            bridge[n] = {}
+            for r in rs:
+                k = (QUOTA[r['quota_raw']][1], r['rank_ai'])
+                if k in bridge[n]:
+                    raise SystemExit(f'{fp}: AIR twice in one quota list')
+                bridge[n][k] = r
+    else:
+        for k in ('--gq-merit', '--mq-merit'):
+            if k not in a:
+                raise SystemExit(__doc__)
+            i = a.index(k); opt[k] = a[i + 1]; del a[i:i + 2]
     if len(a) != 2:
         raise SystemExit(__doc__)
     pdf, out = a
-    rnd, status, date, rows, checks = read(pdf, opt['--gq-merit'], opt['--mq-merit'])
+    rnd, status, date, rows, checks = read(pdf, opt.get('--gq-merit'), opt.get('--mq-merit'), bridge)
+    if bridge is not None:
+        body = {'authority_code': 'centac', 'round': f'Round {rnd}', 'round_order': rnd, 'status': status,
+                'title': f'Round {rnd} Admitted List of PG Medical Courses (M.D./M.S.) 2026-2027 - CENTAC Puducherry',
+                'published_on': date, 'source_file_name': os.path.basename(pdf),
+                'notes': ('CENTAC Puducherry PG Medical (MD/MS) ADMITTED list after Round ' + str(rnd) + ': every candidate '
+                          'holding a seat (admitted in Round 1 and kept = retained, admitted from Round ' + str(rnd) +
+                          ' = fresh / upgraded as in the Round ' + str(rnd) + ' allotment). rank = CENTAC merit rank '
+                          '(from the loaded allotment line of the same AIR + seat), rank_ai = printed NEET AIR. '
+                          'remarks = STATUS as printed (FIRST / SECOND). No names, roll or application numbers stored.'),
+                'rows': rows, 'checks': checks}
+        with open(out, 'w') as f:
+            json.dump(body, f, indent=1, ensure_ascii=False)
+        print(out)
+        print(json.dumps(checks, indent=1, ensure_ascii=False))
+        return
     body = {'authority_code': 'centac', 'round': f'Round {rnd}', 'round_order': rnd, 'status': status,
             'title': f'Round {rnd} {status.title()} Allotment List of PG Medical Courses (M.D./M.S.) 2026-2027 - CENTAC Puducherry',
             'published_on': date, 'source_file_name': os.path.basename(pdf),

@@ -165,6 +165,18 @@ type. Authority `dme_cg`.
 2026 Round 1 provisional (PDF dated 31.10.2026): 278 seats, all MD/MS, 10 colleges (223 Institutional, 55 Open);
 AIR + state rank 278/278 printed and verified (NBEMS 278/278, merit list 278/278); 110 groups within the matrix.
 
+## Puducherry (`puducherry.py`)
+    /usr/bin/python3 tools/results/puducherry.py <allotment.pdf> <out.json> --gq-merit centac_gq_final.json --mq-merit centac_mq_final.json
+    /usr/bin/python3 tools/results/puducherry.py <admitted.pdf> <out.json> --admitted --bridge <r1_rows.json>,<r2_rows.json>
+CENTAC allotment lists (one section per quota × college; SL NO, APP NO, NAME, ROLL, score, AIR, applied / allotted category,
+branch, status — APP NO, NAME, ROLL never output). `rank` = CENTAC final merit rank, `rank_ai` = printed AIR. Authority `centac`.
+Loaded: Round 1 provisional 278 (13.11), Round 2 provisional 276 (05.12; FRESH 167 / TRANSFER 53 / RETAINED 38 / UPGRADED 18).
+**Admitted list** ("PG MEDICAL ADMITTED LIST - ROUND 2", 12.12.2026, inbox 2550): STATUS = round admitted in (FIRST / SECOND);
+every row is bridged by AIR + same seat to the loaded Round 1 / Round 2 allotment (rank, round_status, category must agree).
+2026: 245 admitted (FIRST 55 = Round 2 RETAINED 37 + category-only UPGRADED 18; SECOND 190 = FRESH 139 + TRANSFER 51); 31
+Round 2 allottees not admitted. NOT loaded (the ingest would replace the loaded Round 2 allotment; the Round 1 admitted list
+was kept as a document only) — team Excel ~/Downloads/Puducherry_NEET_PG_2026_Round2_Admitted_Closing_Ranks.xlsx.
+
 ## Kerala (`kerala.py`)
     /usr/bin/python3 tools/results/kerala.py <allotment.pdf> <out.json> [--merit cee_kerala_state_merit_final.json]
 CEE Kerala → cee.kerala.gov.in/pgm2026 → Allotment List → "Phase 1 - Allotment List Provisional"
