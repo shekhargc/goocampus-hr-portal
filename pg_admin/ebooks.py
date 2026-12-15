@@ -283,7 +283,8 @@ def api_list():
         for r in conn.execute("SELECT ebook_code, chapter_no, page_no, max_page, updated_at FROM pg_ebook_progress "
                               "WHERE user_id = ? ORDER BY updated_at", (u['id'],)).fetchall():
             prog.setdefault(r['ebook_code'], {})[r['chapter_no']] = {'page': r['page_no'], 'max_page': r['max_page']}
-            last[r['ebook_code']] = {'chapter': r['chapter_no'], 'page': r['page_no']}     # newest wins
+            last[r['ebook_code']] = {'chapter': r['chapter_no'], 'page': r['page_no'],      # newest wins
+                                     'at': r['updated_at'].isoformat() if r['updated_at'] else None}
         free_books, free_n = free_settings(conn)
         read = pages_read(conn, u['id'])
         out = []
@@ -330,6 +331,58 @@ def api_list():
         try: conn.rollback()
         except Exception: pass
         logger.error("api ebooks list: %s", e)
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+    finally:
+        conn.close()
+
+
+_PUB = {'at': 0.0, 'key': None, 'val': None}
+
+
+def api_public():
+    """GET /api/pg/ebooks/public[?preview=1] (X-PG-Key, no doctor login) → the public catalogue for the SEO pages:
+    per book code, country, title, chapter TITLES only (founder 2026-12-15: no summaries / guide text in public),
+    pages, free_chapters, price, on_sale; plus the bundle. Live books only (is_active); preview=1 also lists books not
+    switched on yet, for the website's local build. Cached 5 min per worker."""
+    from pg_admin.routes.api import _authorized
+    if not _authorized():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    preview = request.args.get('preview') == '1'
+    if _PUB['val'] is not None and _PUB['key'] == preview and time.time() - _PUB['at'] < 300:
+        return jsonify(_PUB['val'])
+    conn = get_db()
+    try:
+        ensure(conn)
+        free_books, free_n = free_settings(conn)
+        books = [dict(r) for r in conn.execute("SELECT * FROM pg_ebooks WHERE is_active OR ? ORDER BY sort_order, id",
+                                               (preview,)).fetchall()]
+        chs = {}
+        for r in conn.execute("SELECT ebook_code, chapter_no, title, page_count FROM pg_ebook_chapters "
+                              "ORDER BY ebook_code, chapter_no").fetchall():
+            chs.setdefault(r['ebook_code'], []).append({'no': r['chapter_no'], 'title': r['title'],
+                                                        'pages': r['page_count'], 'free': r['chapter_no'] <= free_n})
+        out, bundle = [], None
+        for b in books:
+            base, gst, payable = _money(b)
+            price = {'base': base, 'gst_percent': float(b['gst_percent'] or 0), 'gst': gst, 'payable': payable}
+            if b['is_bundle']:
+                bundle = {'code': b['code'], 'title': b['title'], 'price': price, 'on_sale': base > 0,
+                          'codes': [c for c in (b['bundle_codes'] or '').split(',') if c],
+                          'validity_days': b['validity_days']}
+                continue
+            is_free = b['code'] in free_books
+            cl = chs.get(b['code'], [])
+            out.append({'code': b['code'], 'country': b['country'], 'title': b['title'], 'subtitle': b['subtitle'] or '',
+                        'chapters': cl, 'pages': sum(c['pages'] or 0 for c in cl), 'free': is_free,
+                        'free_chapters': free_n, 'price': price, 'on_sale': base > 0 and not is_free,
+                        'validity_days': b['validity_days'], 'active': bool(b['is_active'])})
+        val = {'ok': True, 'ebooks': out, 'bundle': bundle}
+        _PUB.update(at=time.time(), key=preview, val=val)
+        return jsonify(val)
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logger.error("api ebooks public: %s", e)
         return jsonify({'ok': False, 'error': 'server_error'}), 500
     finally:
         conn.close()
@@ -795,6 +848,7 @@ def register(app):
     from pg_admin import pathway_planner
     pathway_planner.register(app)
     app.add_url_rule('/api/pg/ebooks', 'api_pg_ebooks', api_list, methods=['GET'])
+    app.add_url_rule('/api/pg/ebooks/public', 'api_pg_ebooks_public', api_public, methods=['GET'])
     app.add_url_rule('/api/pg/ebooks/create-order', 'api_pg_ebooks_order', api_create_order, methods=['POST'])
     app.add_url_rule('/api/pg/ebooks/verify', 'api_pg_ebooks_verify', api_verify, methods=['POST'])
     app.add_url_rule('/api/pg/ebooks/page', 'api_pg_ebooks_page', api_page, methods=['GET'])
