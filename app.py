@@ -48524,6 +48524,7 @@ ACCESS_SECTION_CATALOG = [
             ('events', 'Events',             'See event sign-ups + who registered for each event'),
             ('mgmt_inquiries', 'Management / NRI Inquiries', 'Call-back requests from the Management / NRI / deemed-quota pages, with budget; Edit = add follow-ups'),
             ('doctor_feedback', 'Doctor Feedback', 'Doctors\' ratings + comments on the goocampus.in dashboard; low ratings alert for a call-back; Edit = status + notes'),
+            ('pathway_requests', 'Pathway Support Requests', 'International dashboard requests (step support, consulting package, counsellor call); Edit = status, fee, notes'),
         ],
     },
 ]
@@ -51776,6 +51777,8 @@ ACCESS_ROUTE_MAP = {
     'pg_event_export':       _ap('goocampus_in', 'events', 'view'),
     'pg_mgmt_inquiries':     _ap('goocampus_in', 'mgmt_inquiries', 'view'),
     'pg_mgmt_inquiry_followup': _ap('goocampus_in', 'mgmt_inquiries', 'edit'),
+    'pg_pathway_requests':   _ap('goocampus_in', 'pathway_requests', 'view'),
+    'pg_pathway_request_update': _ap('goocampus_in', 'pathway_requests', 'edit'),
     'pg_feedback_admin':     _ap('goocampus_in', 'doctor_feedback', 'view'),
     'pg_feedback_download':  _ap('goocampus_in', 'doctor_feedback', 'view'),
     'pg_feedback_update':    _ap('goocampus_in', 'doctor_feedback', 'edit'),

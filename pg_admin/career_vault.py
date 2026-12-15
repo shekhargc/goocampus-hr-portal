@@ -32,7 +32,7 @@ _READY = {'done': False}
 PLANS = {'neet_pg': 'NEET-PG in India', 'international': 'Work or train abroad',
          'both': 'Both: NEET-PG and abroad', 'undecided': 'Not sure yet'}
 COUNTRIES = {'uae': 'UAE', 'saudi': 'Saudi Arabia', 'australia': 'Australia', 'uk': 'United Kingdom',
-             'qatar': 'Qatar', 'oman': 'Oman', 'other': 'Other'}
+             'qatar': 'Qatar', 'germany': 'Germany', 'canada': 'Canada', 'oman': 'Oman', 'other': 'Other'}
 
 # What a doctor typically needs for licensing / PSV abroad. 'core' = shown as the checklist.
 DOC_TYPES = [
@@ -248,7 +248,7 @@ def api_plan():
             plan = str(d.get('plan') or '')
             if plan not in PLANS:
                 return jsonify({'ok': False, 'error': 'bad_plan'}), 400
-            cs = [c for c in (d.get('countries') or []) if c in COUNTRIES][:7]
+            cs = [c for c in (d.get('countries') or []) if c in COUNTRIES][:9]
             conn.execute("INSERT INTO pg_career_plan (user_id, plan, countries, note) VALUES (?, ?, ?, ?) "
                          "ON CONFLICT (user_id) DO UPDATE SET plan = EXCLUDED.plan, countries = EXCLUDED.countries, "
                          "note = EXCLUDED.note, updated_at = CURRENT_TIMESTAMP",

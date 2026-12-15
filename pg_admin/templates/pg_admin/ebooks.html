@@ -35,6 +35,13 @@
         <label style="display:block;"><input type="radio" name="portfolio_mode" value="all" {{ 'checked' if pf_mode == 'all' }}> Every doctor</label>
         <label style="display:block;"><input type="radio" name="portfolio_mode" value="off" {{ 'checked' if pf_mode == 'off' }}> Nobody</label>
       </div>
+      <div>
+        <div class="eb-sub" style="font-weight:700;">Free to read</div>
+        <label class="eb-sub" style="display:block;">Free sample = chapters up to no.
+          <input class="eb-in" name="free_chapters" value="{{ free_chapters }}" style="width:3.5rem;"></label>
+        <label class="eb-sub" style="display:block;">Whole guides free (codes)<br>
+          <input class="eb-in" name="free_books" value="{{ free_books|join(', ') }}" style="width:12rem;"></label>
+      </div>
       <div><button class="eb-btn">Save</button></div>
     </form>
     <div class="eb-sub" style="margin-top:0.4rem;">The Portfolio is the doctor's personal portfolio manager (also for PG residents after counselling); it has its own switch so it can open to every doctor while the International pathways stay in pilot. Pilot numbers also see books not yet switched on (so you can check them first). Everyone else sees no International section at all until this is set to Everyone.</div>
@@ -49,7 +56,7 @@
       <tr>
         <td>{{ loop.index }}</td>
         <td><b>{{ b.title }}</b>{% if b.is_bundle %}<div class="eb-sub">bundle: {{ b.bundle_codes }}</div>{% else %} <a href="?book={{ b.code }}" class="eb-sub">chapters →</a>{% endif %}</td>
-        <td>{% if b.is_bundle %}—{% else %}{{ b.chapters_n.n }} / {{ b.chapters_n.p }}{% endif %}</td>
+        <td>{% if b.is_bundle %}—{% else %}{{ b.chapters_n.n }} / {{ b.chapters_n.p }}{% if b.code in free_books %} <span class="eb-pill" style="background:#dbeafe;color:#1e40af;">free</span>{% endif %}{% endif %}</td>
         <td>₹{{ '%.0f'|format(b.money[0]) }} + {{ '%.0f'|format(b.gst_percent) }}% = <b>₹{{ '%.0f'|format(b.money[2]) }}</b></td>
         <td>{{ b.validity_days }} days</td>
         <td>{{ b.buyers }}</td>
