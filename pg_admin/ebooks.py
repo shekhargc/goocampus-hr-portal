@@ -40,9 +40,32 @@ SEED = [
     {'code': 'uae', 'country': 'UAE', 'title': 'UAE — IMG Guide for Indian Doctors', 'sort_order': 1},
     {'code': 'saudi', 'country': 'Saudi Arabia', 'title': 'Saudi Arabia — IMG Guide for Indian Doctors', 'sort_order': 2},
     {'code': 'australia', 'country': 'Australia', 'title': 'Australia — IMG Guide for Indian Doctors', 'sort_order': 3},
+    # Level 1 (founder 2026-12-15): Qatar / Germany / Canada at ₹999 + GST like the first three; India guide free
+    {'code': 'qatar', 'country': 'Qatar', 'title': 'Qatar — IMG Guide for Indian Doctors', 'sort_order': 4, 'price': 846.61},
+    {'code': 'germany', 'country': 'Germany', 'title': 'Germany — IMG Guide for Indian Doctors', 'sort_order': 5, 'price': 846.61},
+    {'code': 'canada', 'country': 'Canada', 'title': 'Canada — IMG Guide for Indian Doctors', 'sort_order': 6, 'price': 846.61},
+    {'code': 'india', 'country': 'India', 'title': 'India — NEET PG & Medical Career Guide', 'sort_order': 7},
+    # USMLE pathway guide (founder 2026-12-15) — row exists so the guide can be uploaded; hidden until switched on
+    {'code': 'usmle', 'country': 'USA', 'title': 'USA (USMLE) — IMG Guide for Indian Doctors', 'sort_order': 8,
+     'price': 846.61},
     {'code': 'all3', 'country': '', 'title': 'All 3 country guides (UAE + Saudi Arabia + Australia)', 'sort_order': 9,
      'is_bundle': True, 'bundle_codes': 'uae,saudi,australia'},
 ]
+# The bundle grows to every paid country (founder 2026-12-15: ₹4,999 INCLUSIVE of GST for all six → base 4236.44
+# + 18% = 4999.00). Applied once, only while the bundle still has its original 3-country set (never overwrites an
+# admin edit).
+BUNDLE_ALL = {'title': 'All country guides (UAE, Saudi Arabia, Australia, Qatar, Germany, Canada)',
+              'bundle_codes': 'uae,saudi,australia,qatar,germany,canada', 'price': 4236.44}
+# Single country = ₹999 INCLUSIVE of GST (founder 2026-12-15) → base 846.61 + 18% (152.39) = 999.00. Moves only books
+# still at the old ₹999 + GST base (never overwrites any other admin price).
+SINGLE_PRICE_OLD, SINGLE_PRICE = 999, 846.61
+# With the USMLE guide the bundle becomes all 7 for ₹5,999 INCLUSIVE of GST (founder 2026-12-15) → base 5083.90 + 18%
+# (915.10) = 5999.00. Applied only once the USMLE guide has chapters, and only while the bundle is still the 6-country
+# set at ₹4,999 (never overwrites an admin edit).
+BUNDLE_ALL7 = {'title': 'All 7 pathway guides (UAE, Saudi Arabia, Australia, Qatar, Germany, Canada, USA)',
+               'bundle_codes': 'uae,saudi,australia,qatar,germany,canada,usmle', 'price': 5083.90}
+FREE_BOOKS_DEFAULT = 'india'          # whole guide free to every doctor who can see the dashboard (pg_kv ebooks_free_books)
+FREE_CHAPTERS_DEFAULT = '1'           # chapters 0..N free in every guide = the free sample (pg_kv ebooks_free_chapters)
 
 
 def ensure(conn):
@@ -71,6 +94,7 @@ def ensure(conn):
         starts_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, expires_at TIMESTAMP, source TEXT DEFAULT '',
         order_id INTEGER, granted_by TEXT DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pg_ebook_access_user ON pg_ebook_access (user_id, ebook_code)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_pg_ebook_views_user ON pg_ebook_views (user_id, ebook_code)")
     conn.execute('''CREATE TABLE IF NOT EXISTS pg_ebook_orders (
         id SERIAL PRIMARY KEY, razorpay_order_id TEXT UNIQUE, user_id INTEGER, ebook_code TEXT,
         amount NUMERIC(12,2) DEFAULT 0, gst NUMERIC(12,2) DEFAULT 0, payable NUMERIC(12,2) DEFAULT 0,
@@ -85,9 +109,19 @@ def ensure(conn):
         at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
     for b in SEED:
         conn.execute("INSERT INTO pg_ebooks (code, country, title, sort_order, is_bundle, bundle_codes, validity_days, "
-                     "gst_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (code) DO NOTHING",
+                     "gst_percent, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (code) DO NOTHING",
                      (b['code'], b['country'], b['title'], b['sort_order'], bool(b.get('is_bundle')),
-                      b.get('bundle_codes', ''), VALIDITY_DAYS, GST_DEFAULT))
+                      b.get('bundle_codes', ''), VALIDITY_DAYS, GST_DEFAULT, b.get('price', 0)))
+    conn.execute("UPDATE pg_ebooks SET title = ?, bundle_codes = ?, price = CASE WHEN COALESCE(price, 0) = 0 THEN ? "
+                 "ELSE price END, updated_at = CURRENT_TIMESTAMP WHERE code = 'all3' AND bundle_codes = 'uae,saudi,australia'",
+                 (BUNDLE_ALL['title'], BUNDLE_ALL['bundle_codes'], BUNDLE_ALL['price']))
+    conn.execute("UPDATE pg_ebooks SET price = ?, updated_at = CURRENT_TIMESTAMP WHERE NOT is_bundle AND price = ?",
+                 (SINGLE_PRICE, SINGLE_PRICE_OLD))
+    conn.execute("UPDATE pg_ebooks SET title = ?, bundle_codes = ?, price = ?, updated_at = CURRENT_TIMESTAMP "
+                 "WHERE code = 'all3' AND bundle_codes = ? AND price = ? AND EXISTS (SELECT 1 FROM pg_ebook_chapters "
+                 "WHERE ebook_code = 'usmle')",
+                 (BUNDLE_ALL7['title'], BUNDLE_ALL7['bundle_codes'], BUNDLE_ALL7['price'], BUNDLE_ALL['bundle_codes'],
+                  BUNDLE_ALL['price']))
     conn.commit()
     _READY['done'] = True
 
@@ -162,6 +196,12 @@ def gate_settings(conn, fresh=False):
     return val
 
 
+def _pub_changed(conn, who):
+    """Something the public catalogue shows changed (switch / book / chapter) — bump a version in pg_kv so every
+    worker's 5-min _PUB cache misses at once (site_refresh then tells goocampus.in to rebuild 'intl-public')."""
+    _set_kv(conn, 'ebooks_pub_ver', '%.3f' % time.time(), who or 'system')
+
+
 def portfolio_mode(conn):
     """Common Portfolio (founder 2026-12-08: India + International personal portfolio manager) — its own switch:
     'pilot' (default: the International pilot numbers) | 'all' | 'off'. Cached with the gate."""
@@ -171,6 +211,42 @@ def portfolio_mode(conn):
     m = m if m in MODES else 'pilot'
     _GATE.update(pf_at=time.time(), pf=m)
     return m
+
+
+def free_settings(conn):
+    """(free book codes, free chapters N) — Level 1 (founder 2026-12-15): chapters 0..N of every guide are a free
+    sample, and the books listed are free in full (India for now). Cached with the gate."""
+    if _GATE.get('fr_at') and time.time() - _GATE['fr_at'] < 30:
+        return _GATE['fr']
+    books = {c.strip() for c in re.split(r'[\s,;]+', _kv(conn, 'ebooks_free_books', FREE_BOOKS_DEFAULT)) if c.strip()}
+    try:
+        n = max(0, int(_kv(conn, 'ebooks_free_chapters', FREE_CHAPTERS_DEFAULT) or 0))
+    except ValueError:
+        n = int(FREE_CHAPTERS_DEFAULT)
+    _GATE.update(fr_at=time.time(), fr=(books, n))
+    return books, n
+
+
+def can_read(conn, user_id, code, chapter_no, have=None):
+    """'owned' | 'free' (free book) | 'sample' (free chapter) | None — no reading order any more (founder
+    2026-12-15: every chapter and page open once bought; progress is shown, never enforced)."""
+    have = owned(conn, user_id) if have is None else have
+    if code in have:
+        return 'owned'
+    free_books, n = free_settings(conn)
+    if code in free_books:
+        return 'free'
+    return 'sample' if chapter_no <= n else None
+
+
+def pages_read(conn, user_id):
+    """{code: {chapter: set(page_no)}} — every page this doctor has opened (from the view log), so a jump to the
+    last page does not count the chapter as read."""
+    out = {}
+    for r in conn.execute("SELECT DISTINCT ebook_code, chapter_no, page_no FROM pg_ebook_views WHERE user_id = ?",
+                          (user_id,)).fetchall():
+        out.setdefault(r['ebook_code'], {}).setdefault(r['chapter_no'], set()).add(r['page_no'])
+    return out
 
 
 def portfolio_gate(conn, u):
@@ -232,37 +308,46 @@ def api_list():
         for r in conn.execute("SELECT ebook_code, chapter_no, page_no, max_page, updated_at FROM pg_ebook_progress "
                               "WHERE user_id = ? ORDER BY updated_at", (u['id'],)).fetchall():
             prog.setdefault(r['ebook_code'], {})[r['chapter_no']] = {'page': r['page_no'], 'max_page': r['max_page']}
-            last[r['ebook_code']] = {'chapter': r['chapter_no'], 'page': r['page_no']}     # newest wins
+            last[r['ebook_code']] = {'chapter': r['chapter_no'], 'page': r['page_no'],      # newest wins
+                                     'at': r['updated_at'].isoformat() if r['updated_at'] else None}
+        free_books, free_n = free_settings(conn)
+        read = pages_read(conn, u['id'])
         out = []
         for b in books:
             base, gst, payable = _money(b)
+            is_free = b['code'] in free_books and not b['is_bundle']
             item = {'code': b['code'], 'country': b['country'], 'title': b['title'], 'subtitle': b['subtitle'] or '',
                     'blurb': b['blurb'] or '', 'is_bundle': bool(b['is_bundle']),
                     'price': {'base': base, 'gst_percent': float(b['gst_percent'] or 0), 'gst': gst, 'payable': payable},
-                    'validity_days': b['validity_days'], 'on_sale': base > 0}
+                    'validity_days': b['validity_days'], 'on_sale': base > 0 and not is_free, 'free': is_free,
+                    'free_chapters': free_n}
             if b['is_bundle']:
                 codes = [c for c in (b['bundle_codes'] or '').split(',') if c]
                 item['includes'] = codes
                 item['owned'] = all(c in have for c in codes)
             else:
                 item['owned'] = b['code'] in have
+                item['access'] = 'owned' if item['owned'] else ('free' if is_free else 'sample')
                 item['expires_at'] = have[b['code']].isoformat() if have.get(b['code']) else None
                 item['chapters'] = chs.get(b['code'], [])
                 item['pages'] = sum(c['pages'] for c in item['chapters'])
                 item['progress'] = prog.get(b['code'], {})
-                # Course-style (founder 2026-11-18): a chapter is finished once its last page was opened; the next
-                # chapter unlocks only after the previous one is finished (chapter 1 is always open).
-                pr, prev_done, read_pages = prog.get(b['code'], {}), True, 0
+                # Level 1 (founder 2026-12-15): no reading order. Every chapter is open once the guide is bought (or
+                # is free); without it, chapters 0..free_chapters are the free sample and the rest show locked =
+                # "buy to read". Progress = distinct pages opened, shown per chapter, never enforced.
+                seen, read_pages = read.get(b['code'], {}), 0
                 for c in item['chapters']:
-                    mp = min((pr.get(c['no']) or {}).get('max_page', 0), c['pages'] or 0)
-                    c['read_pages'] = mp
-                    c['percent'] = round(100 * mp / c['pages']) if c['pages'] else 0
-                    c['completed'] = bool(c['pages']) and mp >= c['pages']
-                    c['locked'] = not prev_done
-                    prev_done = c['completed']
-                    read_pages += mp
+                    got = sorted(p for p in seen.get(c['no'], ()) if 1 <= p <= (c['pages'] or 0))
+                    c['read_pages'] = len(got)
+                    c['pages_read'] = got
+                    c['percent'] = round(100 * len(got) / c['pages']) if c['pages'] else 0
+                    c['completed'] = bool(c['pages']) and len(got) >= c['pages']
+                    c['free'] = c['no'] <= free_n
+                    c['locked'] = not (item['owned'] or is_free or c['free'])
+                    read_pages += len(got)
                 item['read_pages'] = read_pages
                 item['percent'] = round(100 * read_pages / item['pages']) if item['pages'] else 0
+                item['completed_chapters'] = sum(1 for c in item['chapters'] if c['completed'])
                 item['next_chapter'] = next((c['no'] for c in item['chapters'] if not c['completed'] and not c['locked']), None)
                 item['last_read'] = last.get(b['code'])          # {chapter, page} of the page opened most recently
             out.append(item)
@@ -271,6 +356,64 @@ def api_list():
         try: conn.rollback()
         except Exception: pass
         logger.error("api ebooks list: %s", e)
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+    finally:
+        conn.close()
+
+
+_PUB = {'at': 0.0, 'key': None, 'val': None}
+
+
+def api_public():
+    """GET /api/pg/ebooks/public[?preview=1] (X-PG-Key, no doctor login) → the public catalogue for the SEO pages:
+    per book code, country, title, chapter TITLES only (founder 2026-12-15: no summaries / guide text in public),
+    pages, free_chapters, price, on_sale; plus the bundle. Live books only (is_active); preview=1 also lists books not
+    switched on yet, for the website's local build. Cached 5 min per worker."""
+    from pg_admin.routes.api import _authorized
+    if not _authorized():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    preview = request.args.get('preview') == '1'
+    conn = get_db()
+    try:
+        ensure(conn)
+        # intl_mode + catalogue version read fresh every call (one tiny query) so a switch flip or an upload is never
+        # hidden behind another worker's cache; the website shows the public pages only when open is true
+        kv = {r['key']: r['value'] for r in conn.execute(
+            "SELECT key, value FROM pg_kv WHERE key IN ('intl_mode', 'ebooks_pub_ver')").fetchall()}
+        mode = kv.get('intl_mode') if kv.get('intl_mode') in MODES else 'pilot'
+        ckey = (preview, mode, kv.get('ebooks_pub_ver') or '')
+        if _PUB['val'] is not None and _PUB['key'] == ckey and time.time() - _PUB['at'] < 300:
+            return jsonify(_PUB['val'])
+        free_books, free_n = free_settings(conn)
+        books = [dict(r) for r in conn.execute("SELECT * FROM pg_ebooks WHERE is_active OR ? ORDER BY sort_order, id",
+                                               (preview,)).fetchall()]
+        chs = {}
+        for r in conn.execute("SELECT ebook_code, chapter_no, title, page_count FROM pg_ebook_chapters "
+                              "ORDER BY ebook_code, chapter_no").fetchall():
+            chs.setdefault(r['ebook_code'], []).append({'no': r['chapter_no'], 'title': r['title'],
+                                                        'pages': r['page_count'], 'free': r['chapter_no'] <= free_n})
+        out, bundle = [], None
+        for b in books:
+            base, gst, payable = _money(b)
+            price = {'base': base, 'gst_percent': float(b['gst_percent'] or 0), 'gst': gst, 'payable': payable}
+            if b['is_bundle']:
+                bundle = {'code': b['code'], 'title': b['title'], 'price': price, 'on_sale': base > 0,
+                          'codes': [c for c in (b['bundle_codes'] or '').split(',') if c],
+                          'validity_days': b['validity_days']}
+                continue
+            is_free = b['code'] in free_books
+            cl = chs.get(b['code'], [])
+            out.append({'code': b['code'], 'country': b['country'], 'title': b['title'], 'subtitle': b['subtitle'] or '',
+                        'chapters': cl, 'pages': sum(c['pages'] or 0 for c in cl), 'free': is_free,
+                        'free_chapters': free_n, 'price': price, 'on_sale': base > 0 and not is_free,
+                        'validity_days': b['validity_days'], 'active': bool(b['is_active'])})
+        val = {'ok': True, 'ebooks': out, 'bundle': bundle, 'intl_mode': mode, 'open': mode == 'all'}
+        _PUB.update(at=time.time(), key=ckey, val=val)
+        return jsonify(val)
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logger.error("api ebooks public: %s", e)
         return jsonify({'ok': False, 'error': 'server_error'}), 500
     finally:
         conn.close()
@@ -293,6 +436,8 @@ def api_create_order():
         book = _book(conn, code)
         if not enabled or not book or not (book['is_active'] or is_pilot):
             return jsonify({'ok': False, 'error': 'not_found'}), 404
+        if code in free_settings(conn)[0] and not book['is_bundle']:
+            return jsonify({'ok': False, 'error': 'free_book'}), 400
         base, gst, payable = _money(book)
         if payable <= 0:
             return jsonify({'ok': False, 'error': 'not_on_sale'}), 400
@@ -414,7 +559,8 @@ def _watermark(img_bytes, line1, line2):
 
 def api_page():
     """GET /api/pg/ebooks/page?code=uae&chapter=3&page=2 → {url, expires_in, pages}: a short-lived signed link to
-    this page with the doctor's watermark burned in. Only for doctors who own the book (live access)."""
+    this page with the doctor's watermark burned in. Owned books, free books and the free-sample chapters
+    (can_read); any chapter and page in any order."""
     from core import storage
     code = (request.args.get('code') or '').strip()
     try:
@@ -429,24 +575,16 @@ def api_page():
             return err
         if not gate(conn, u)[0]:
             return jsonify({'ok': False, 'error': 'not_found'}), 404
-        if code not in owned(conn, u['id']):
+        bk = _book(conn, code)
+        if not bk or not (bk['is_active'] or gate(conn, u)[1]):
+            return jsonify({'ok': False, 'error': 'not_found'}), 404
+        if not can_read(conn, u['id'], code, ch):
             return jsonify({'ok': False, 'error': 'not_owned'}), 403
         row = conn.execute("SELECT image_key FROM pg_ebook_pages WHERE ebook_code = ? AND chapter_no = ? AND page_no = ?",
                            (code, ch, pg)).fetchone()
         n = conn.execute("SELECT page_count FROM pg_ebook_chapters WHERE ebook_code = ? AND chapter_no = ?",
                          (code, ch)).fetchone()
-        # chapters in order: the previous chapter must be finished (its last page opened)
-        prev = conn.execute("SELECT c.chapter_no, c.page_count, COALESCE(p.max_page, 0) AS mp FROM pg_ebook_chapters c "
-                            "LEFT JOIN pg_ebook_progress p ON p.user_id = ? AND p.ebook_code = c.ebook_code AND "
-                            "p.chapter_no = c.chapter_no WHERE c.ebook_code = ? AND c.chapter_no < ? "
-                            "ORDER BY c.chapter_no DESC LIMIT 1", (u['id'], code, ch)).fetchone()
-        if prev and prev['page_count'] and prev['mp'] < prev['page_count']:
-            return jsonify({'ok': False, 'error': 'chapter_locked', 'finish_chapter': prev['chapter_no']}), 403
-        # pages in order too: no jumping past the furthest page read + 1
-        mine = conn.execute("SELECT max_page FROM pg_ebook_progress WHERE user_id = ? AND ebook_code = ? AND chapter_no = ?",
-                            (u['id'], code, ch)).fetchone()
-        if pg > (mine['max_page'] if mine else 0) + 1:
-            return jsonify({'ok': False, 'error': 'page_locked', 'next_page': (mine['max_page'] if mine else 0) + 1}), 403
+        # no reading order (founder 2026-12-15): any chapter, any page
         if not row:
             return jsonify({'ok': False, 'error': 'page_not_found'}), 404
         mobile = re.sub(r'\D', '', str(u.get('mobile') or ''))
@@ -529,6 +667,7 @@ def api_admin_register():
             conn.execute("INSERT INTO pg_ebook_pages (ebook_code, chapter_no, page_no, image_key, width, height) "
                          "VALUES (?, ?, ?, ?, ?, ?)", (code, ch, int(p['page_no']), str(p['key'])[:300],
                                                       int(p.get('width') or 0), int(p.get('height') or 0)))
+        _pub_changed(conn, 'upload')
         conn.commit()
         return jsonify({'ok': True, 'code': code, 'chapter_no': ch, 'pages': len(pages)})
     except Exception as e:
@@ -588,7 +727,14 @@ def admin_page():
     finally:
         conn.close()
     from pg_admin.pathway_planner import ROUTES
+    conn = get_db()
+    try:
+        _GATE['fr_at'] = 0
+        free_books, free_chapters = free_settings(conn)
+    finally:
+        conn.close()
     return render_template('pg_admin/ebooks.html', books=books, chapters=chapters, access=access, orders=orders,
+                           free_books=sorted(free_books), free_chapters=free_chapters,
                            book=code, intl_mode=mode, intl_pilots=pilots, pf_mode=pf_mode, stages=stages, routes=ROUTES, phases=phases,
                            journey=journey, regs=regs, reg_meta=reg_meta,
                            active_section='goocampus_in')
@@ -614,6 +760,7 @@ def admin_save_book():
                      "validity_days = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE code = ?",
                      ((f.get('title') or '').strip()[:200], (f.get('subtitle') or '').strip()[:300],
                       (f.get('blurb') or '').strip()[:2000], price, gst, days, f.get('is_active') == '1', code))
+        _pub_changed(conn, a.get('name') if isinstance(a, dict) else 'admin')
         conn.commit()
         flash('Saved.', 'success')
     finally:
@@ -636,6 +783,7 @@ def admin_save_chapter():
                      ((f.get('title') or '').strip()[:200], (f.get('summary') or '').strip()[:1200],
                       (f.get('service_tag') or '').strip()[:200], f.get('is_step') == '1', code,
                       int(f.get('chapter_no') or 0)))
+        _pub_changed(conn, a.get('name') if isinstance(a, dict) else 'admin')
         conn.commit()
         flash('Chapter saved.', 'success')
     finally:
@@ -656,11 +804,17 @@ def admin_save_gate():
         ensure(conn)
         _set_kv(conn, 'intl_mode', mode, a.get('name') or 'admin')
         _set_kv(conn, 'intl_pilot', ','.join(dict.fromkeys(pilots)), a.get('name') or 'admin')
+        if request.form.get('free_chapters') is not None:
+            fc = re.sub(r'\D', '', request.form.get('free_chapters') or '') or '0'
+            fb = ','.join(c for c in re.split(r'[\s,;]+', (request.form.get('free_books') or '').lower()) if re.fullmatch(r'[a-z0-9_]+', c))
+            _set_kv(conn, 'ebooks_free_chapters', str(min(int(fc), 99)), a.get('name') or 'admin')
+            _set_kv(conn, 'ebooks_free_books', fb, a.get('name') or 'admin')
         pf = request.form.get('portfolio_mode')
         if pf in MODES:
             _set_kv(conn, 'portfolio_mode', pf, a.get('name') or 'admin')
+        _pub_changed(conn, a.get('name') or 'admin')
         conn.commit()
-        _GATE.update(at=0.0, val=None, pf_at=0)
+        _GATE.update(at=0.0, val=None, pf_at=0, fr_at=0)
         flash({'pilot': f'International dashboard: only {len(pilots)} pilot number(s) see it.',
                'all': 'International dashboard: open to EVERY doctor.',
                'off': 'International dashboard: hidden from everyone.'}[mode], 'success')
@@ -729,6 +883,7 @@ def register(app):
     from pg_admin import pathway_planner
     pathway_planner.register(app)
     app.add_url_rule('/api/pg/ebooks', 'api_pg_ebooks', api_list, methods=['GET'])
+    app.add_url_rule('/api/pg/ebooks/public', 'api_pg_ebooks_public', api_public, methods=['GET'])
     app.add_url_rule('/api/pg/ebooks/create-order', 'api_pg_ebooks_order', api_create_order, methods=['POST'])
     app.add_url_rule('/api/pg/ebooks/verify', 'api_pg_ebooks_verify', api_verify, methods=['POST'])
     app.add_url_rule('/api/pg/ebooks/page', 'api_pg_ebooks_page', api_page, methods=['GET'])

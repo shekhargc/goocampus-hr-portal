@@ -1,0 +1,107 @@
+{% extends "pg_admin/pg_admin_base.html" %}
+{% block title %}Pathway Support Requests{% endblock %}
+
+
+
+{% block section_content %}
+{% set sc = {'New':['#eef2ff','#3730a3'],'Called':['#e0f2fe','#075985'],'Quoted':['#fef9c3','#854d0e'],'Paid':['#dcfce7','#166534'],'In progress':['#f3e8ff','#6b21a8'],'Done':['#dcfce7','#14532d'],'Not interested':['#fee2e2','#991b1b'],'Closed':['#f3f4f6','#374151']} %}
+<div class="mi-header">
+  <h1>Pathway Support Requests</h1>
+  <p>Requests from the International pathway dashboards: step support (e.g. EPIC verification), the full consulting package, or a counsellor call. Call the doctor, quote the fee, and track it to Paid / Done. Click a row to update.</p>
+</div>
+
+{% with msgs = get_flashed_messages(with_categories=true) %}
+  {% for cat, m in msgs %}
+  <div style="padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:0.88rem;
+              background:{{ '#DCFCE7' if cat == 'success' else '#FEE2E2' }};color:{{ '#166534' if cat == 'success' else '#991B1B' }};">{{ m }}</div>
+  {% endfor %}
+{% endwith %}
+
+<form method="GET" class="mi-controls">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search name, mobile, email, service">
+  <select name="status">
+    <option value="open" {{ 'selected' if f_status == 'open' }}>Open requests</option>
+    <option value="all" {{ 'selected' if f_status == 'all' }}>All</option>
+    {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f_status == s }}>{{ s }} ({{ counts.get(s, 0) }})</option>{% endfor %}
+  </select>
+  <select name="country"><option value="">All countries</option>
+    {% for k, v in countries.items() if k %}<option value="{{ k }}" {{ 'selected' if f_country == k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <select name="kind"><option value="">All types</option>
+    {% for k, v in kinds.items() %}<option value="{{ k }}" {{ 'selected' if f_kind == k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <button class="mi-btn mi-btn-primary">Filter</button>
+  <a class="mi-btn mi-btn-ghost" href="{{ url_for('pg_pathway_requests') }}">Reset</a>
+</form>
+
+<table class="mi-table">
+  <thead><tr><th>S.No</th><th>Doctor</th><th>Country</th><th>Request</th><th>Asked</th><th>Status</th><th>Fee</th><th>Assigned</th></tr></thead>
+  <tbody>
+  {% for r in items %}
+  <tr class="mi-row" onclick="miOpen({{ r.id }})">
+    <td>{{ loop.index }}</td>
+    <td><div class="mi-name">{{ r.name or '—' }}</div><div class="mi-sub">{{ r.mobile }}{% if r.email %} · {{ r.email }}{% endif %}</div></td>
+    <td>{{ r.country_label }}</td>
+    <td><b>{{ r.service }}</b><div class="mi-sub">{{ r.kind_label }}{% if r.stage_no %} · step {{ r.stage_no }}{% endif %}{% if r.chapter_no %} · chapter {{ r.chapter_no }}{% endif %}</div></td>
+    <td>{{ (r.last_asked_at + td_ist).strftime('%d %b, %I:%M %p') if r.last_asked_at else '' }}{% if r.ask_count > 1 %}<div class="mi-sub">asked {{ r.ask_count }}×</div>{% endif %}</td>
+    <td><span class="chip" style="background:{{ sc.get(r.status, ['#f3f4f6','#374151'])[0] }};color:{{ sc.get(r.status, ['#f3f4f6','#374151'])[1] }};">{{ r.status }}</span></td>
+    <td>{% if r.fee %}₹{{ '{:,.0f}'.format(r.fee) }}{% else %}—{% endif %}</td>
+    <td>{{ r.assigned_to or '—' }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" style="text-align:center;color:var(--gray-500);padding:1.5rem;">No requests here yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<div class="mi-drawer-bg" id="miBg" onclick="miClose()"></div>
+{% for r in items %}
+<div class="mi-drawer" id="mi{{ r.id }}">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <h2>{{ r.name or 'Doctor' }}</h2>
+    <button class="mi-btn mi-btn-ghost" onclick="miClose()">Close</button>
+  </div>
+  <div class="mi-kv">
+    <div>Mobile</div><div>{{ r.mobile or '—' }}</div>
+    <div>Email</div><div>{{ r.email or '—' }}</div>
+    <div>Country</div><div>{{ r.country_label }}</div>
+    <div>Type</div><div>{{ r.kind_label }}</div>
+    <div>Service</div><div>{{ r.service }}</div>
+    {% if r.stage_no %}<div>Step</div><div>{{ r.stage_no }}</div>{% endif %}
+    {% if r.chapter_no %}<div>Chapter</div><div>{{ r.chapter_no }}</div>{% endif %}
+    <div>Message</div><div>{{ r.message or '—' }}</div>
+    <div>First asked</div><div>{{ (r.created_at + td_ist).strftime('%d %b %Y, %I:%M %p') if r.created_at else '' }}</div>
+  </div>
+  {% if can_edit %}
+  <form method="POST" action="{{ url_for('pg_pathway_request_update', req_id=r.id) }}" class="mi-box">
+    {% for k in ['status','country','kind','q'] %}<input type="hidden" name="back_{{ k }}" value="{{ {'status':f_status,'country':f_country,'kind':f_kind,'q':q}[k] }}">{% endfor %}
+    <label>Status</label>
+    <select name="status">{% for s in statuses %}<option {{ 'selected' if r.status == s }}>{{ s }}</option>{% endfor %}</select>
+    <label>Fee quoted (₹)</label>
+    <input name="fee" value="{{ '%.0f'|format(r.fee) if r.fee else '' }}" placeholder="e.g. 15000">
+    <label>Assigned to</label>
+    <input name="assigned_to" value="{{ r.assigned_to or '' }}" placeholder="Team member">
+    <label>Note</label>
+    <textarea name="note" rows="3" placeholder="What happened on the call"></textarea>
+    <div style="margin-top:0.8rem;"><button class="mi-btn mi-btn-primary">Save</button></div>
+  </form>
+  {% endif %}
+  {% if r.notes_list %}
+  <div class="mi-box"><b style="font-size:0.85rem;">History</b>
+    {% for n in r.notes_list|reverse %}
+    <div class="mi-hist"><span class="chip" style="background:#f3f4f6;">{{ n.status }}</span> {{ n.note }}<div class="who">{{ n.by }} · {{ n.at }}</div></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+
+<script>
+  function miOpen(id){ document.querySelectorAll('.mi-drawer.open').forEach(function(d){d.classList.remove('open')});
+    var d=document.getElementById('mi'+id); if(d){ d.classList.add('open'); document.getElementById('miBg').classList.add('open'); } }
+  function miClose(){ document.querySelectorAll('.mi-drawer.open').forEach(function(d){d.classList.remove('open')});
+    document.getElementById('miBg').classList.remove('open'); }
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape') miClose(); });
+  {% if open_id %}miOpen({{ open_id|int }});{% endif %}
+</script>
+{% endblock %}

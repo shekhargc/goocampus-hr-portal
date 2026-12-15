@@ -64,7 +64,35 @@ _ENDPOINT_TAGS = {
     # a result round's amber notice line (API + Result Rounds admin page) (2026-11-20)
     'api_results_notice': ['results', 'authority'],
     'pg_result_rounds_notice': ['results', 'authority'],
+    # International Level 1 public pages (hub, country pages, /login pathway choice, sitemap) follow the
+    # intl_mode switch + the e-book catalogue (2026-12-15)
+    'pg_ebooks_gate': ['intl-public'],
+    'pg_ebooks_save_book': ['intl-public'],
+    'pg_ebooks_save_chapter': ['intl-public'],
+    'api_pg_ebooks_register': ['intl-public'],
 }
+
+
+# endpoints called many times in a burst (one e-book upload = one register call per chapter): send ONE refresh
+# 30 s after the last call instead of one per call (website 2026-12-15: 512 MB instance, ~12 pages per refresh)
+_DEBOUNCE = {'api_pg_ebooks_register': 30}
+_TIMERS = {}
+_TLOCK = threading.Lock()
+
+
+def _debounced(endpoint, delay, tags):
+    def fire():
+        with _TLOCK:
+            _TIMERS.pop(endpoint, None)
+        refresh(tags)
+    with _TLOCK:
+        old = _TIMERS.get(endpoint)
+        if old:
+            old.cancel()
+        t = threading.Timer(delay, fire)
+        t.daemon = True
+        _TIMERS[endpoint] = t
+        t.start()
 
 
 def _post(url, key, payload):
@@ -119,7 +147,10 @@ def register(app):
             if 'authority' in tags:
                 code = _authority_code()
                 out.append(f'authority:{code}' if code else 'authority')
-            refresh(out)
+            if request.endpoint in _DEBOUNCE:
+                _debounced(request.endpoint, _DEBOUNCE[request.endpoint], out)
+            else:
+                refresh(out)
         except Exception as e:
             logging.warning("site refresh hook: %s", e)
         return response
