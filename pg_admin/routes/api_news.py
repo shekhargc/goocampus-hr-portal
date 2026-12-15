@@ -784,11 +784,16 @@ def counselling_status(conn, code, today=None, headings=None):
                            'on_hold': bool(rhold), 'hold_step': rhold['step'] if rhold else None,
                            'hold_reason': rhold['hold_reason'] if rhold else None})
     flat.sort(key=lambda i: (i['start'], STEP_ORDER.index(i['step'])))
-    live = [i for i in flat if i['status'] == 'live']
-    nxt = next((i for i in flat if i['status'] == 'upcoming'), None)
+    # A held step is never "open now", and while any step is still open the deadline is that step, not a held date
+    # (Tripura R3, 2026-12-15: result held "new date awaited" while registration ran till 20 Dec read "on hold")
+    live = [i for i in flat if i['status'] == 'live' and not i['on_hold']]
+    nxt = next((i for i in flat if i['status'] == 'upcoming' and not i['on_hold']), None)
     current = live[0] if live else None
-    dl = min((i for i in flat if i['status'] in ('live', 'upcoming') and not i.get('open_ended')),
-             key=lambda i: i['end'], default=None)
+    # stage keeps its old meaning (first live, else first upcoming step, held or not) for the website strip
+    stage = current or nxt or next((i for i in flat if i['status'] == 'live'), None) or next(
+        (i for i in flat if i['status'] == 'upcoming'), None)
+    _dl = [i for i in flat if i['status'] in ('live', 'upcoming') and not i.get('open_ended')]
+    dl = min([i for i in _dl if not i['on_hold']] or _dl, key=lambda i: i['end'], default=None)
     next_deadline = ({'date': dl['end'], 'label': dl['label'], 'round': dl['round'], 'time': dl['time'], 'note': dl['note'],
                       'news_id': dl['news_id'], 'heading': headings.get(dl['news_id'], ''),
                       'on_hold': dl['on_hold'], 'subject_to_hold': dl['subject_to_hold'],
@@ -835,7 +840,12 @@ def counselling_status(conn, code, today=None, headings=None):
     # A step on hold in a round that isn't finished leads the headline.
     hold = next((i for i in flat if i['on_hold'] and any(j['round'] == i['round'] and j['status'] != 'done'
                                                          for j in flat)), None)
-    if hold:
+    if hold and current and current['round'] == hold['round']:
+        # the round is still running (a step open now) — lead with it and add the held step after
+        more = f" · {hold['label'].lower()} on hold" + (f" ({hold['hold_reason']})" if hold['hold_reason'] else '')
+        if len(headline + more) <= 90:
+            headline += more
+    elif hold:
         rest = next((j for j in flat if j['round'] == hold['round'] and j['status'] in ('live', 'upcoming')
                      and not j['on_hold'] and j.get('subject_to_hold')), None)
         headline = f"{hold['round'] + ' ' if hold['round'] else ''}{hold['label'].lower()} on hold" + (
@@ -854,7 +864,7 @@ def counselling_status(conn, code, today=None, headings=None):
     final = any(i['round'] in FINAL_ROUNDS and (i['round'] in published or any(
         j['round'] == i['round'] and j['step'] == 'result' and j['status'] == 'done' for j in flat)) for i in alloc)
     status = 'completed' if done == len(flat) and final else 'in_progress'
-    if not (current or nxt):
+    if not (current or nxt or hold):
         if status == 'completed':
             headline = 'All scheduled rounds completed'
         elif not alloc:
@@ -876,7 +886,7 @@ def counselling_status(conn, code, today=None, headings=None):
                 headline = (headline + more) if len(headline + more) <= 90 else (
                     f"{last}: {extra['label']} open till {_fmt_d(extra['end'])}"
                     + (f", {extra['time']}" if extra['time'] else ''))
-    return {'status': status, 'stage': current or nxt, 'headline': headline[:90], 'next_deadline': next_deadline,
+    return {'status': status, 'stage': stage, 'headline': headline[:90], 'next_deadline': next_deadline,
             'progress': round(100 * done / len(flat)) if flat else 0, 'rounds': out_rounds,
             'on_hold': [{'round': i['round'], 'step': i['step'], 'reason': i['hold_reason']} for i in flat if i['on_hold']]}
 
