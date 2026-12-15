@@ -73,6 +73,28 @@ _ENDPOINT_TAGS = {
 }
 
 
+# endpoints called many times in a burst (one e-book upload = one register call per chapter): send ONE refresh
+# 30 s after the last call instead of one per call (website 2026-12-15: 512 MB instance, ~12 pages per refresh)
+_DEBOUNCE = {'api_pg_ebooks_register': 30}
+_TIMERS = {}
+_TLOCK = threading.Lock()
+
+
+def _debounced(endpoint, delay, tags):
+    def fire():
+        with _TLOCK:
+            _TIMERS.pop(endpoint, None)
+        refresh(tags)
+    with _TLOCK:
+        old = _TIMERS.get(endpoint)
+        if old:
+            old.cancel()
+        t = threading.Timer(delay, fire)
+        t.daemon = True
+        _TIMERS[endpoint] = t
+        t.start()
+
+
 def _post(url, key, payload):
     try:
         import requests
@@ -125,7 +147,10 @@ def register(app):
             if 'authority' in tags:
                 code = _authority_code()
                 out.append(f'authority:{code}' if code else 'authority')
-            refresh(out)
+            if request.endpoint in _DEBOUNCE:
+                _debounced(request.endpoint, _DEBOUNCE[request.endpoint], out)
+            else:
+                refresh(out)
         except Exception as e:
             logging.warning("site refresh hook: %s", e)
         return response
