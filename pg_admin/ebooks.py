@@ -196,6 +196,12 @@ def gate_settings(conn, fresh=False):
     return val
 
 
+def _pub_changed(conn, who):
+    """Something the public catalogue shows changed (switch / book / chapter) — bump a version in pg_kv so every
+    worker's 5-min _PUB cache misses at once (site_refresh then tells goocampus.in to rebuild 'intl-public')."""
+    _set_kv(conn, 'ebooks_pub_ver', '%.3f' % time.time(), who or 'system')
+
+
 def portfolio_mode(conn):
     """Common Portfolio (founder 2026-12-08: India + International personal portfolio manager) — its own switch:
     'pilot' (default: the International pilot numbers) | 'all' | 'off'. Cached with the gate."""
@@ -367,11 +373,17 @@ def api_public():
     if not _authorized():
         return jsonify({'ok': False, 'error': 'unauthorized'}), 401
     preview = request.args.get('preview') == '1'
-    if _PUB['val'] is not None and _PUB['key'] == preview and time.time() - _PUB['at'] < 300:
-        return jsonify(_PUB['val'])
     conn = get_db()
     try:
         ensure(conn)
+        # intl_mode + catalogue version read fresh every call (one tiny query) so a switch flip or an upload is never
+        # hidden behind another worker's cache; the website shows the public pages only when open is true
+        kv = {r['key']: r['value'] for r in conn.execute(
+            "SELECT key, value FROM pg_kv WHERE key IN ('intl_mode', 'ebooks_pub_ver')").fetchall()}
+        mode = kv.get('intl_mode') if kv.get('intl_mode') in MODES else 'pilot'
+        ckey = (preview, mode, kv.get('ebooks_pub_ver') or '')
+        if _PUB['val'] is not None and _PUB['key'] == ckey and time.time() - _PUB['at'] < 300:
+            return jsonify(_PUB['val'])
         free_books, free_n = free_settings(conn)
         books = [dict(r) for r in conn.execute("SELECT * FROM pg_ebooks WHERE is_active OR ? ORDER BY sort_order, id",
                                                (preview,)).fetchall()]
@@ -395,8 +407,8 @@ def api_public():
                         'chapters': cl, 'pages': sum(c['pages'] or 0 for c in cl), 'free': is_free,
                         'free_chapters': free_n, 'price': price, 'on_sale': base > 0 and not is_free,
                         'validity_days': b['validity_days'], 'active': bool(b['is_active'])})
-        val = {'ok': True, 'ebooks': out, 'bundle': bundle}
-        _PUB.update(at=time.time(), key=preview, val=val)
+        val = {'ok': True, 'ebooks': out, 'bundle': bundle, 'intl_mode': mode, 'open': mode == 'all'}
+        _PUB.update(at=time.time(), key=ckey, val=val)
         return jsonify(val)
     except Exception as e:
         try: conn.rollback()
@@ -655,6 +667,7 @@ def api_admin_register():
             conn.execute("INSERT INTO pg_ebook_pages (ebook_code, chapter_no, page_no, image_key, width, height) "
                          "VALUES (?, ?, ?, ?, ?, ?)", (code, ch, int(p['page_no']), str(p['key'])[:300],
                                                       int(p.get('width') or 0), int(p.get('height') or 0)))
+        _pub_changed(conn, 'upload')
         conn.commit()
         return jsonify({'ok': True, 'code': code, 'chapter_no': ch, 'pages': len(pages)})
     except Exception as e:
@@ -747,6 +760,7 @@ def admin_save_book():
                      "validity_days = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE code = ?",
                      ((f.get('title') or '').strip()[:200], (f.get('subtitle') or '').strip()[:300],
                       (f.get('blurb') or '').strip()[:2000], price, gst, days, f.get('is_active') == '1', code))
+        _pub_changed(conn, a.get('name') if isinstance(a, dict) else 'admin')
         conn.commit()
         flash('Saved.', 'success')
     finally:
@@ -769,6 +783,7 @@ def admin_save_chapter():
                      ((f.get('title') or '').strip()[:200], (f.get('summary') or '').strip()[:1200],
                       (f.get('service_tag') or '').strip()[:200], f.get('is_step') == '1', code,
                       int(f.get('chapter_no') or 0)))
+        _pub_changed(conn, a.get('name') if isinstance(a, dict) else 'admin')
         conn.commit()
         flash('Chapter saved.', 'success')
     finally:
@@ -797,6 +812,7 @@ def admin_save_gate():
         pf = request.form.get('portfolio_mode')
         if pf in MODES:
             _set_kv(conn, 'portfolio_mode', pf, a.get('name') or 'admin')
+        _pub_changed(conn, a.get('name') or 'admin')
         conn.commit()
         _GATE.update(at=0.0, val=None, pf_at=0, fr_at=0)
         flash({'pilot': f'International dashboard: only {len(pilots)} pilot number(s) see it.',

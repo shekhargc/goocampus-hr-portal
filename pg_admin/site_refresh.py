@@ -64,6 +64,12 @@ _ENDPOINT_TAGS = {
     # a result round's amber notice line (API + Result Rounds admin page) (2026-11-20)
     'api_results_notice': ['results', 'authority'],
     'pg_result_rounds_notice': ['results', 'authority'],
+    # International Level 1 public pages (hub, country pages, /login pathway choice, sitemap) follow the
+    # intl_mode switch + the e-book catalogue (2026-12-15)
+    'pg_ebooks_gate': ['intl-public'],
+    'pg_ebooks_save_book': ['intl-public'],
+    'pg_ebooks_save_chapter': ['intl-public'],
+    'api_pg_ebooks_register': ['intl-public'],
 }
 
 
