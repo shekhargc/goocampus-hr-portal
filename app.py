@@ -42509,6 +42509,9 @@ def api_pg_lead():
         logging.error("api_pg_lead mgmt: %s", _me)
         return jsonify({'ok': False, 'error': 'server_error'}), 500
     note_bits = []
+    _interest = (data.get('interest') or '').strip()[:120]
+    if _interest:                                  # e.g. "International — UAE" from the pathway pages (2026-12-15)
+        note_bits.append(_interest)
     if year:
         note_bits.append(f"NEET PG {year}")
     if speciality:
