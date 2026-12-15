@@ -32,7 +32,7 @@ _READY = {'done': False}
 PLANS = {'neet_pg': 'NEET-PG in India', 'international': 'Work or train abroad',
          'both': 'Both: NEET-PG and abroad', 'undecided': 'Not sure yet'}
 COUNTRIES = {'uae': 'UAE', 'saudi': 'Saudi Arabia', 'australia': 'Australia', 'uk': 'United Kingdom',
-             'qatar': 'Qatar', 'germany': 'Germany', 'canada': 'Canada', 'oman': 'Oman', 'other': 'Other'}
+             'qatar': 'Qatar', 'germany': 'Germany', 'canada': 'Canada', 'usmle': 'USA (USMLE)', 'oman': 'Oman', 'other': 'Other'}
 
 # What a doctor typically needs for licensing / PSV abroad. 'core' = shown as the checklist.
 DOC_TYPES = [

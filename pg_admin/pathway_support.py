@@ -29,7 +29,7 @@ KINDS = {'step': 'Step support', 'consulting': 'Full consulting package', 'couns
 STATUSES = ['New', 'Called', 'Quoted', 'Paid', 'In progress', 'Done', 'Not interested', 'Closed']
 OPEN = ('New', 'Called', 'Quoted', 'Paid', 'In progress')
 COUNTRY_LABELS = {'uae': 'UAE', 'saudi': 'Saudi Arabia', 'australia': 'Australia', 'qatar': 'Qatar',
-                  'germany': 'Germany', 'canada': 'Canada', 'uk': 'United Kingdom', 'india': 'India', '': 'General'}
+                  'germany': 'Germany', 'canada': 'Canada', 'usmle': 'USA (USMLE)', 'uk': 'United Kingdom', 'india': 'India', '': 'General'}
 
 
 def ensure(conn):

@@ -41,10 +41,13 @@ SEED = [
     {'code': 'saudi', 'country': 'Saudi Arabia', 'title': 'Saudi Arabia — IMG Guide for Indian Doctors', 'sort_order': 2},
     {'code': 'australia', 'country': 'Australia', 'title': 'Australia — IMG Guide for Indian Doctors', 'sort_order': 3},
     # Level 1 (founder 2026-12-15): Qatar / Germany / Canada at ₹999 + GST like the first three; India guide free
-    {'code': 'qatar', 'country': 'Qatar', 'title': 'Qatar — IMG Guide for Indian Doctors', 'sort_order': 4, 'price': 999},
-    {'code': 'germany', 'country': 'Germany', 'title': 'Germany — IMG Guide for Indian Doctors', 'sort_order': 5, 'price': 999},
-    {'code': 'canada', 'country': 'Canada', 'title': 'Canada — IMG Guide for Indian Doctors', 'sort_order': 6, 'price': 999},
+    {'code': 'qatar', 'country': 'Qatar', 'title': 'Qatar — IMG Guide for Indian Doctors', 'sort_order': 4, 'price': 846.61},
+    {'code': 'germany', 'country': 'Germany', 'title': 'Germany — IMG Guide for Indian Doctors', 'sort_order': 5, 'price': 846.61},
+    {'code': 'canada', 'country': 'Canada', 'title': 'Canada — IMG Guide for Indian Doctors', 'sort_order': 6, 'price': 846.61},
     {'code': 'india', 'country': 'India', 'title': 'India — NEET PG & Medical Career Guide', 'sort_order': 7},
+    # USMLE pathway guide (founder 2026-12-15) — row exists so the guide can be uploaded; hidden until switched on
+    {'code': 'usmle', 'country': 'USA', 'title': 'USA (USMLE) — IMG Guide for Indian Doctors', 'sort_order': 8,
+     'price': 846.61},
     {'code': 'all3', 'country': '', 'title': 'All 3 country guides (UAE + Saudi Arabia + Australia)', 'sort_order': 9,
      'is_bundle': True, 'bundle_codes': 'uae,saudi,australia'},
 ]
@@ -53,6 +56,14 @@ SEED = [
 # admin edit).
 BUNDLE_ALL = {'title': 'All country guides (UAE, Saudi Arabia, Australia, Qatar, Germany, Canada)',
               'bundle_codes': 'uae,saudi,australia,qatar,germany,canada', 'price': 4236.44}
+# Single country = ₹999 INCLUSIVE of GST (founder 2026-12-15) → base 846.61 + 18% (152.39) = 999.00. Moves only books
+# still at the old ₹999 + GST base (never overwrites any other admin price).
+SINGLE_PRICE_OLD, SINGLE_PRICE = 999, 846.61
+# With the USMLE guide the bundle becomes all 7 for ₹5,999 INCLUSIVE of GST (founder 2026-12-15) → base 5083.90 + 18%
+# (915.10) = 5999.00. Applied only once the USMLE guide has chapters, and only while the bundle is still the 6-country
+# set at ₹4,999 (never overwrites an admin edit).
+BUNDLE_ALL7 = {'title': 'All 7 pathway guides (UAE, Saudi Arabia, Australia, Qatar, Germany, Canada, USA)',
+               'bundle_codes': 'uae,saudi,australia,qatar,germany,canada,usmle', 'price': 5083.90}
 FREE_BOOKS_DEFAULT = 'india'          # whole guide free to every doctor who can see the dashboard (pg_kv ebooks_free_books)
 FREE_CHAPTERS_DEFAULT = '1'           # chapters 0..N free in every guide = the free sample (pg_kv ebooks_free_chapters)
 
@@ -104,6 +115,13 @@ def ensure(conn):
     conn.execute("UPDATE pg_ebooks SET title = ?, bundle_codes = ?, price = CASE WHEN COALESCE(price, 0) = 0 THEN ? "
                  "ELSE price END, updated_at = CURRENT_TIMESTAMP WHERE code = 'all3' AND bundle_codes = 'uae,saudi,australia'",
                  (BUNDLE_ALL['title'], BUNDLE_ALL['bundle_codes'], BUNDLE_ALL['price']))
+    conn.execute("UPDATE pg_ebooks SET price = ?, updated_at = CURRENT_TIMESTAMP WHERE NOT is_bundle AND price = ?",
+                 (SINGLE_PRICE, SINGLE_PRICE_OLD))
+    conn.execute("UPDATE pg_ebooks SET title = ?, bundle_codes = ?, price = ?, updated_at = CURRENT_TIMESTAMP "
+                 "WHERE code = 'all3' AND bundle_codes = ? AND price = ? AND EXISTS (SELECT 1 FROM pg_ebook_chapters "
+                 "WHERE ebook_code = 'usmle')",
+                 (BUNDLE_ALL7['title'], BUNDLE_ALL7['bundle_codes'], BUNDLE_ALL7['price'], BUNDLE_ALL['bundle_codes'],
+                  BUNDLE_ALL['price']))
     conn.commit()
     _READY['done'] = True
 
