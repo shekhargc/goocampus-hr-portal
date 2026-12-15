@@ -73,15 +73,28 @@ def main():
     extra = {}
     if '--summaries' in sys.argv:
         extra = json.load(open(sys.argv[sys.argv.index('--summaries') + 1]))
-    files = sorted(glob.glob(os.path.join(folder, 'Chapter-*.pdf')), key=lambda p: int(re.findall(r'(\d+)\.pdf$', p)[0]))
+    # 7 Dec editions (2026-12-15) also carry front / back matter: Introduction or Contents → chapter 0 (part of the
+    # free sample), Official-Resources (a directory at the back) → 99, Appendix-A..D → 101..104
+    def _num(p):
+        b = os.path.basename(p)
+        m = re.match(r'Chapter-(\d+)\.pdf$', b)
+        if m:
+            return int(m.group(1))
+        if re.match(r'(Introduction|Contents)', b):
+            return 0
+        if b.startswith('Official-Resources'):
+            return 99
+        m = re.match(r'Appendix-([A-Z])\.pdf$', b)
+        return 100 + ord(m.group(1)) - 64 if m else None
+    files = sorted([p for p in glob.glob(os.path.join(folder, '*.pdf')) if _num(p) is not None], key=_num)
     if not files:
         raise SystemExit('no Chapter-N.pdf files in ' + folder)
     cfg = None if dry else _cfg()
     total = 0
     for f in files:
-        n = int(re.findall(r'(\d+)\.pdf$', f)[0])
+        n = _num(f)
         doc = fitz.open(f)
-        title = _title(doc)
+        title = (extra.get(str(n)) or {}).get('title') or _title(doc)
         src_key = f"ebooks/{code}/src/Chapter-{n:02d}{'.' + rev if rev else ''}.pdf"
         pages = []
         for i, page in enumerate(doc, start=1):
