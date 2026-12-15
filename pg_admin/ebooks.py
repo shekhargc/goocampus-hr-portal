@@ -48,10 +48,11 @@ SEED = [
     {'code': 'all3', 'country': '', 'title': 'All 3 country guides (UAE + Saudi Arabia + Australia)', 'sort_order': 9,
      'is_bundle': True, 'bundle_codes': 'uae,saudi,australia'},
 ]
-# The bundle grows to every paid country (founder 2026-12-15: ₹5,999 + GST for all). Applied once, only while the
-# bundle still has its original 3-country set (never overwrites an admin edit).
+# The bundle grows to every paid country (founder 2026-12-15: ₹4,999 INCLUSIVE of GST for all six → base 4236.44
+# + 18% = 4999.00). Applied once, only while the bundle still has its original 3-country set (never overwrites an
+# admin edit).
 BUNDLE_ALL = {'title': 'All country guides (UAE, Saudi Arabia, Australia, Qatar, Germany, Canada)',
-              'bundle_codes': 'uae,saudi,australia,qatar,germany,canada', 'price': 5999}
+              'bundle_codes': 'uae,saudi,australia,qatar,germany,canada', 'price': 4236.44}
 FREE_BOOKS_DEFAULT = 'india'          # whole guide free to every doctor who can see the dashboard (pg_kv ebooks_free_books)
 FREE_CHAPTERS_DEFAULT = '1'           # chapters 0..N free in every guide = the free sample (pg_kv ebooks_free_chapters)
 
