@@ -1050,7 +1050,10 @@
             {# Ops verification: two DIFFERENT actions, not two ways to submit one form.
                A toggle picks which one is live, so there is never an inert button on
                screen (founder 2026-07-17). Requesting a document does NOT verify, and
-               can be repeated; confirming onboarding is final and creates the master. #}
+               can be repeated; confirming onboarding is final and creates the master.
+               Both actions need Sales > Ops Verification (or admin) — the route refuses
+               everyone else, so the buttons are hidden for them (founder 2026-12-16). #}
+            {% if can_ops_verify %}
             <div style="background:var(--gray-50);border:1px solid var(--gray-200);border-radius:0.75rem;padding:1rem 1.25rem;margin-bottom:1.25rem;">
                 <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;margin:0;">
                     <input type="checkbox" id="needDocToggle" onchange="opsToggleNeedDoc()" style="width:16px;height:16px;">
@@ -1137,6 +1140,12 @@
                 document.getElementById('opsConfirmOnboarding').style.display = need ? 'none' : 'block';
             }
             </script>
+            {% else %}
+            <div style="background:var(--gray-50);border:1px solid var(--gray-200);border-radius:0.75rem;padding:1rem 1.25rem;color:var(--gray-600);font-size:0.88rem;">
+                Waiting for the Operations team to verify. Only members with
+                <b>Ops Verification</b> access can confirm onboarding or request documents.
+            </div>
+            {% endif %}
         </div>
 
         {% else %}
