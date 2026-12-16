@@ -86,7 +86,8 @@
     <div><div style="font-weight:600">{{ it.n }}{{ {1:'st',2:'nd',3:'rd',4:'th'}[it.n] }} Installment</div>
       {% if it.date %}<div style="font-size:12px;color:var(--muted)">{{ it.date }}</div>{% endif %}</div>
     <div style="text-align:right"><div style="font-weight:700">{{ ((reg.get('cur') if reg else None) or '₹') }}{{ '{:,.0f}'.format(it.total) }}</div>
-      <span class="chip {{ 'chip-ok' if it.received else '' }}" style="{{ '' if it.received else 'background:#FFFBEB;color:#B45309' }}">{{ 'Received' if it.received else it.status }}</span></div>
+      {% if it.closed %}<span class="chip" style="background:#F1F5F9;color:#475569">Not receivable</span>
+      {% else %}<span class="chip {{ 'chip-ok' if it.received else '' }}" style="{{ '' if it.received else 'background:#FFFBEB;color:#B45309' }}">{{ 'Received' if it.received else it.status }}</span>{% endif %}</div>
   </div>
   {% endfor %}
 </div>

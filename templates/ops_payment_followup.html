@@ -46,5 +46,52 @@
         No pending installments to follow up.
     </div>
     {% endif %}
+
+    {# Closed 'Not receivable – client backed out' — closed by Sales from their
+       Payment Follow-up with a reason; not chased and not counted as due.
+       (founder 2026-12-16) #}
+    {% if closed %}
+    <h2 style="font-size:1.05rem;font-weight:700;color:var(--navy);margin:2rem 0 0.3rem 0;">Closed – not receivable ({{ closed|length }})</h2>
+    <p style="font-size:0.82rem;color:var(--gray-500);margin:0 0 0.8rem 0;">The client backed out — these are no longer due.{% if can_reopen %} Reopen puts one back into the list above.{% endif %}</p>
+    <div style="background:white;border-radius:0.85rem;border:1px solid var(--gray-200);overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.05);">
+        <table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+            <thead>
+                <tr style="background:var(--gray-50);text-align:left;">
+                    <th style="padding:0.7rem 0.9rem;font-weight:600;color:var(--gray-600);">Client</th>
+                    <th style="padding:0.7rem 0.9rem;font-weight:600;color:var(--gray-600);">Installment</th>
+                    <th style="padding:0.7rem 0.9rem;font-weight:600;color:var(--gray-600);text-align:right;">Amount</th>
+                    <th style="padding:0.7rem 0.9rem;font-weight:600;color:var(--gray-600);">Reason</th>
+                    <th style="padding:0.7rem 0.9rem;font-weight:600;color:var(--gray-600);">Closed by</th>
+                    {% if can_reopen %}<th style="padding:0.7rem 0.9rem;"></th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for x in closed %}
+                <tr style="border-top:1px solid var(--gray-100);">
+                    <td style="padding:0.7rem 0.9rem;">
+                        <div style="font-weight:600;color:var(--navy);">{{ x.name | dr_name }}</div>
+                        <div style="font-size:0.75rem;color:var(--gray-500);">{{ x.registration_number|format_reg }}</div>
+                    </td>
+                    <td style="padding:0.7rem 0.9rem;">{{ x.ordinal }}</td>
+                    <td style="padding:0.7rem 0.9rem;text-align:right;color:var(--gray-500);">{{ x.cur or '₹' }}{{ '{:,.0f}'.format(x.total) }}</td>
+                    <td style="padding:0.7rem 0.9rem;max-width:260px;">{{ x.close_reason or '—' }}
+                        {% if x.refund_client_id %}<div style="margin-top:3px;"><a href="/admin/refund-requests/{{ x.refund_client_id }}/worksheet" style="font-size:0.75rem;color:var(--orange);font-weight:600;text-decoration:none;">Refund worksheet →</a></div>{% endif %}
+                    </td>
+                    <td style="padding:0.7rem 0.9rem;font-size:0.8rem;">{{ x.closed_by_name or '—' }}{% if x.closed_at %}<div style="color:var(--gray-500);font-size:0.74rem;">{{ x.closed_at|format_datetime }}</div>{% endif %}</td>
+                    {% if can_reopen %}
+                    <td style="padding:0.7rem 0.9rem;">
+                        <form method="POST" action="/payments/instalment/{{ x.registration_id }}/{{ x.inst_no }}/reopen"
+                              onsubmit="return confirm('Reopen this instalment? It goes back to Payment Follow-up.');" style="margin:0;">
+                            <input type="hidden" name="next" value="/operations/payment-followup">
+                            <button type="submit" style="background:white;color:var(--navy);border:1px solid var(--gray-300);border-radius:6px;padding:5px 12px;font-weight:600;font-size:0.78rem;cursor:pointer;">Reopen</button>
+                        </form>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}

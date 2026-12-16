@@ -2784,6 +2784,7 @@ def staff_client_profile(reg):
             gst = round(amt * 0.18) if _scur == 'INR' else 0; total = round(amt + gst)
             st = (regrow.get(f'inst{i}_status') or '').strip()
             insts.append({'n': i, 'total': total, 'received': st.lower() == 'received',
+                          'closed': is_not_receivable(st),
                           'status': st or 'Pending', 'date': regrow.get(f'inst{i}_date') or ''})
         try:
             payments = [dict(p) for p in conn.execute(
@@ -5263,6 +5264,11 @@ def client_dashboard():
             draw = d.get(f'inst{i}_date') or ''
             dparsed = _parse_inst_date(draw)
             status = (d.get(f'inst{i}_status') or '').strip()
+            # Closed 'Not receivable – client backed out': the client no longer owes
+            # it, so it is not shown to them or counted in their due / total.
+            # (founder 2026-12-16)
+            if is_not_receivable(status):
+                continue
             # Received ONLY when explicitly marked so. The date is a due date — a
             # past due date does not mean the money arrived, and inferring "received"
             # from it showed clients unpaid installments as paid (founder 2026-07-18).
@@ -35004,6 +35010,10 @@ def ops_payments_delete(record_id):
 # ─────────────────────────────────────────────────────────
 _INST_ORD = {1: '1st Installment', 2: '2nd Installment',
              3: '3rd Installment', 4: '4th Installment'}
+# 'Not receivable – client backed out' instalments (founder 2026-12-16).
+from routes.instalment_closures import (
+    is_not_receivable, attach_closures as attach_instalment_closures,
+    close_instalment, NOT_RECEIVABLE, NOT_RECEIVABLE_LABEL, REASON_MAX as INST_CLOSE_REASON_MAX)
 
 
 def _reg_pathway(conn, product_id):
@@ -35063,6 +35073,9 @@ def _new_reg_installments(conn):
                 'method': r[f'inst{i}_method'] or '',
                 'status': status or 'Pending',
                 'decision': decided.get((r['id'], i)),
+                # 'Not Receivable' = client backed out; never due again (founder
+                # 2026-12-16). Callers keep these out of every Due list / total.
+                'closed': is_not_receivable(status),
             })
     return out
 
@@ -35242,11 +35255,15 @@ def ops_payment_reject(reg_id, inst_no):
 def ops_payment_followup():
     conn = get_db()
     items = _new_reg_installments(conn)
-    pending = [x for x in items if x['status'].lower() != 'received' and x['decision'] != 'approved']
+    items = [x for x in items if x['status'].lower() != 'received' and x['decision'] != 'approved']
+    # Closed 'Not receivable – client backed out' instalments leave the chase list
+    # and show in their own group (founder 2026-12-16).
+    pending, closed = attach_instalment_closures(conn, items, get_user())
     pending.sort(key=lambda x: (x['date'] == '', x['date']))
     conn.close()
     return render_template('ops_payment_followup.html',
-        pending=pending, active_ops_page='payment-followup')
+        pending=pending, closed=closed, can_reopen=bool(session.get('is_admin')),
+        active_ops_page='payment-followup')
 
 
 @app.route('/sales/payment-followup')
@@ -35261,15 +35278,19 @@ def sales_payment_followup():
     is_admin = bool(session.get('is_admin'))
     conn = get_db()
     items = _new_reg_installments(conn)
-    conn.close()
     if not is_admin:
         items = [x for x in items if x.get('counsellor_id') == uid]
     def _is_received(x):
         return x['status'].lower() == 'received' or x['decision'] == 'approved'
     received = sorted([x for x in items if _is_received(x)], key=lambda x: (x['date'] == '', x['date']), reverse=True)
-    due = sorted([x for x in items if not _is_received(x)], key=lambda x: (x['date'] == '', x['date']))
+    # 'Not receivable – client backed out' instalments are never due: they get
+    # their own Closed group with reason / who / when (founder 2026-12-16).
+    due, closed = attach_instalment_closures(conn, [x for x in items if not _is_received(x)], user)
+    conn.close()
+    due.sort(key=lambda x: (x['date'] == '', x['date']))
     return render_template('sales_payment_followup.html',
-        received=received, due=due, is_admin=is_admin, user=user,
+        received=received, due=due, closed=closed, is_admin=is_admin, user=user,
+        not_receivable_label=NOT_RECEIVABLE_LABEL,
         base_template='sales_sidebar_base.html', active_section='sales')
 
 
@@ -35290,6 +35311,41 @@ def sales_payment_update(reg_id, inst_no):
         conn.close(); flash('Client not found.', 'error'); return redirect(url_for('sales_payment_followup'))
     if not session.get('is_admin') and reg['counsellor_id'] and reg['counsellor_id'] != user['id']:
         conn.close(); flash('You can only update your own clients.', 'error'); return redirect(url_for('sales_payment_followup'))
+    # 'Not receivable – client backed out' (founder 2026-12-16). A closed instalment
+    # is frozen here — only an admin reopens it, from the Closed group.
+    if is_not_receivable(reg[f'inst{inst_no}_status']):
+        conn.close()
+        flash('This instalment is closed as not receivable. Only an admin can reopen it.', 'error')
+        return redirect(url_for('sales_payment_followup'))
+    if is_not_receivable(request.form.get('status')):
+        reason = (request.form.get('close_reason') or '').strip()[:INST_CLOSE_REASON_MAX]
+        if not reason:
+            conn.close()
+            flash('Please enter a reason to close this instalment as not receivable '
+                  '(e.g. "Client backed out on 16 Dec").', 'error')
+            return redirect(url_for('sales_payment_followup'))
+        try:
+            approved = conn.execute("SELECT 1 FROM installment_approvals WHERE registration_id = ? "
+                                    "AND inst_no = ? AND status = 'approved'", (reg_id, inst_no)).fetchone()
+        except Exception:
+            try: conn.rollback()
+            except Exception: pass
+            approved = None
+        if approved or (reg[f'inst{inst_no}_status'] or '').strip().lower() == 'received':
+            conn.close()
+            flash('A received instalment cannot be closed as not receivable.', 'error')
+            return redirect(url_for('sales_payment_followup'))
+        try:
+            close_instalment(conn, reg, inst_no, reason, user)
+            conn.commit()
+            flash(f"{_INST_ORD[inst_no]} closed as not receivable. It no longer counts as due.", 'success')
+        except Exception as e:
+            try: conn.rollback()
+            except Exception: pass
+            logging.error(f"sales_payment_update close {reg_id}/{inst_no}: {e}")
+            flash('Could not close the instalment (a technical error was logged). Nothing was changed.', 'error')
+        conn.close()
+        return redirect(url_for('sales_payment_followup'))
     # Stored installment amount is the ex-GST base (the form saves total ÷1.18).
     try:
         total = float(request.form.get('total_amount') or 0)
@@ -42010,11 +42066,18 @@ def sales_leads_edit(lead_id):
                     conn.execute("UPDATE client_invitations SET closure_metadata = ?, country_code = ? WHERE id = ?",
                                  (_json.dumps({k: v for k, v in _merged.items() if v not in (None, '')}), country_code_new, inv['id']))
                 reg = conn.execute(
-                    "SELECT id FROM client_registrations "
+                    "SELECT id, inst1_status, inst2_status, inst3_status, inst4_status "
+                    "  FROM client_registrations "
                     "WHERE regexp_replace(mobile, '[^0-9]', '', 'g') LIKE ? AND product_id = ? "
                     "ORDER BY id DESC LIMIT 1",
                     ('%' + _ph, product_id)).fetchone()
                 if reg:
+                    # A 'Not receivable – client backed out' instalment stays closed
+                    # whatever the lead form posts; only an admin reopens it, from
+                    # Payment Follow-up (founder 2026-12-16).
+                    for i in (1, 2, 3, 4):
+                        if is_not_receivable(reg[f'inst{i}_status']):
+                            edited[f'inst{i}_status'] = NOT_RECEIVABLE
                     conn.execute('''UPDATE client_registrations SET
                         plan_type = ?, package_amount = ?, discount_allowed = ?, final_package = ?,
                         additional_notes = ?, country_code = ?,
@@ -42141,6 +42204,11 @@ def sales_leads_edit(lead_id):
                     closure[f'inst{i}_amount'] = reg[f'inst{i}_amount'] if reg[f'inst{i}_amount'] is not None else closure.get(f'inst{i}_amount', 0)
                     closure[f'inst{i}_date']   = reg[f'inst{i}_date'] or closure.get(f'inst{i}_date', '')
                     closure[f'inst{i}_note']   = reg[f'inst{i}_note'] or closure.get(f'inst{i}_note', '')
+                    # Status too (as the lead view does): the registration is the
+                    # source of truth once Payment Follow-up has changed it. Without
+                    # this the form showed the old invitation status and saving the
+                    # lead put a Received / Not receivable instalment back to Pending.
+                    closure[f'inst{i}_status'] = reg[f'inst{i}_status'] or closure.get(f'inst{i}_status', '')
     except Exception as _ce:
         logging.warning(f"sales_leads_edit closure prefill: {_ce}")
         closure = {}
@@ -56474,6 +56542,11 @@ register_internal_transfer_completion(app)
 
 from routes.verification_queues import register_verification_queues
 register_verification_queues(app)
+
+# 'Not receivable – client backed out' instalments: boot-time log table + the
+# admin Reopen route (founder 2026-12-16).
+from routes.instalment_closures import register_instalment_closures
+register_instalment_closures(app)
 
 # HR › Payroll & Payslips — salary template, monthly payroll, OTP-locked My Payslips (2026-11-12)
 from routes.hr_payroll import register_hr_payroll

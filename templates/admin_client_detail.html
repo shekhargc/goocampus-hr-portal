@@ -10,7 +10,7 @@
 {# Received/Pending pill + a date labelled for what it actually is. The tables
    used to head this column "Due Date" for every row, including money already
    received — where that date is the payment date (founder 2026-07-17). #}
-{% macro inst_status(st) %}{% set r = (st or '')|lower == 'received' %}<span style="display:inline-block;background:{{ '#DCFCE7' if r else '#FEF3C7' }};color:{{ '#166534' if r else '#92400E' }};font-size:0.7rem;font-weight:700;padding:2px 9px;border-radius:999px;">{{ 'Received' if r else 'Pending' }}</span>{% endmacro %}
+{% macro inst_status(st) %}{% if (st or '')|lower == 'not receivable' %}<span style="display:inline-block;background:#F1F5F9;color:#475569;font-size:0.7rem;font-weight:700;padding:2px 9px;border-radius:999px;">Not receivable</span>{% else %}{% set r = (st or '')|lower == 'received' %}<span style="display:inline-block;background:{{ '#DCFCE7' if r else '#FEF3C7' }};color:{{ '#166534' if r else '#92400E' }};font-size:0.7rem;font-weight:700;padding:2px 9px;border-radius:999px;">{{ 'Received' if r else 'Pending' }}</span>{% endif %}{% endmacro %}
 {% macro inst_date(st, d) %}{% if d %}<span style="color:var(--gray-500);font-size:0.72rem;">{{ 'Received' if (st or '')|lower == 'received' else 'Due' }}</span> {{ d }}{% else %}-{% endif %}{% endmacro %}
 
 {# config-driven field renderer — shared by the Sales and Operations sections.
@@ -787,6 +787,8 @@
                             <td>
                                 {% if _received %}
                                 <span style="display:inline-block;background:#DCFCE7;color:#166534;font-size:0.7rem;font-weight:700;padding:2px 9px;border-radius:999px;">Received</span>
+                                {% elif _st == 'not receivable' %}
+                                <span style="display:inline-block;background:#F1F5F9;color:#475569;font-size:0.7rem;font-weight:700;padding:2px 9px;border-radius:999px;">Not receivable</span>
                                 {% else %}
                                 <span style="display:inline-block;background:#FEF3C7;color:#92400E;font-size:0.7rem;font-weight:700;padding:2px 9px;border-radius:999px;">Pending</span>
                                 {% endif %}
