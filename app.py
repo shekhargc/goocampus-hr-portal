@@ -9512,7 +9512,9 @@ def admin_client_detail(reg_id):
         except Exception:
             combined_siblings = []
     conn.close()
+    from routes.verification_queues import _can_verify
     return render_template('admin_client_detail.html', reg=reg, academics=academics,
+        can_ops_verify=_can_verify(user),
         documents=documents, doc_requests=doc_requests, notifications=notifications,
         counsellors=counsellors, welcome_kit=welcome_kit, sales_config=sales_config,
         ops_config=ops_config, lookup_options=lookup_options, package_services=package_services,
@@ -9689,6 +9691,16 @@ def _notify_sales_completed(reg_id):
 @login_required
 def admin_client_ops_verify(reg_id):
     user = get_user()
+    # Only admins and members granted Sales > Ops Verification (the same rule
+    # that opens the Ops queue) may confirm onboarding or request documents.
+    # Before this, any logged-in employee who reached the client page could
+    # verify (founder 2026-12-16). The detail page itself stays open — see the
+    # ACCESS_ROUTE_MAP note on admin_client_detail.
+    from routes.verification_queues import _can_verify
+    if not _can_verify(user):
+        flash('Only members with Ops Verification access can verify a registration '
+              'or request documents. Ask an admin to grant it in Access Master.', 'error')
+        return redirect(url_for('admin_client_detail', reg_id=reg_id))
     action = request.form.get('action')  # confirm or request_docs
     conn = get_db()
 
