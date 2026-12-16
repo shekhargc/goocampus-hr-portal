@@ -80,15 +80,26 @@ function updateDateSummary() {
     summary.style.borderColor = 'var(--blue)';
     summary.style.color = 'var(--blue-dark)';
 
-    // Count days (including weekends)
-    let days = 0;
-    let current = new Date(from);
-    while (current <= to) {
-        days++;
+    // Count working days only — like leave, Saturdays, Sundays and holidays are not WFH days.
+    const HOLIDAYS = new Set({{ (holiday_dates or [])|tojson }});
+    let days = 0, skipped = 0;
+    let current = new Date(fromDate + 'T00:00:00');
+    const end = new Date(toDate + 'T00:00:00');
+    while (current <= end) {
+        const iso = current.getFullYear() + '-' + String(current.getMonth() + 1).padStart(2, '0') + '-' + String(current.getDate()).padStart(2, '0');
+        const dow = current.getDay();   // 0 = Sun, 6 = Sat
+        if (dow === 0 || dow === 6 || HOLIDAYS.has(iso)) { skipped++; } else { days++; }
         current.setDate(current.getDate() + 1);
     }
 
-    summaryText.textContent = days + ' day(s) selected';
+    summaryText.textContent = days + ' working day(s) of work from home'
+        + (skipped ? ' (' + skipped + ' weekend / holiday day(s) not counted)' : '');
+    if (!days) {
+        summary.style.background = 'var(--danger-light)';
+        summary.style.borderColor = 'var(--danger)';
+        summary.style.color = '#991b1b';
+        summaryText.textContent = 'Only weekends / holidays selected — no working day to work from home';
+    }
     summary.classList.add('visible');
 }
 
