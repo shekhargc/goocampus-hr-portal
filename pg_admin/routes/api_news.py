@@ -793,7 +793,10 @@ def counselling_status(conn, code, today=None, headings=None):
     stage = current or nxt or next((i for i in flat if i['status'] == 'live'), None) or next(
         (i for i in flat if i['status'] == 'upcoming'), None)
     _dl = [i for i in flat if i['status'] in ('live', 'upcoming') and not i.get('open_ended')]
-    dl = min([i for i in _dl if not i['on_hold']] or _dl, key=lambda i: i['end'], default=None)
+    # ...but while an open-ended step is live ("until further orders") a held date is not the next deadline — the
+    # open-ended headline carries the message (Rajasthan R3, website 2026-12-16: "Next: Reporting 18 Dec · On hold")
+    _firm = [i for i in _dl if not i['on_hold']]
+    dl = min(_firm or ([] if (current and current.get('open_ended')) else _dl), key=lambda i: i['end'], default=None)
     next_deadline = ({'date': dl['end'], 'label': dl['label'], 'round': dl['round'], 'time': dl['time'], 'note': dl['note'],
                       'news_id': dl['news_id'], 'heading': headings.get(dl['news_id'], ''),
                       'on_hold': dl['on_hold'], 'subject_to_hold': dl['subject_to_hold'],
