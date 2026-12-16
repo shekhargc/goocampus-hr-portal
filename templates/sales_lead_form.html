@@ -213,11 +213,21 @@
                             <option value="Website Link" {% if _mt == 'Website Link' %}selected{% endif %}>Website Link</option>
                             <option value="Paid to Balan" {% if _mt == 'Paid to Balan' %}selected{% endif %}>Paid to Balan</option>
                         </select>
+                        {# Closed 'Not receivable – client backed out' (founder 2026-12-16):
+                           locked here — the server keeps it closed whatever is posted, and
+                           only an admin reopens it from Payment Follow-up. #}
+                        {% if (_st or '')|lower == 'not receivable' %}
+                        <select name="inst{{ i }}_status" data-touched="1" title="Closed as not receivable — an admin can reopen it from Payment Follow-up"
+                               style="padding:0.55rem 0.7rem;border:1px solid var(--gray-300);border-radius:0.4rem;font-size:0.85rem;box-sizing:border-box;background:#F1F5F9;color:#475569;">
+                            <option value="Not Receivable" selected>Not receivable</option>
+                        </select>
+                        {% else %}
                         <select name="inst{{ i }}_status" data-touched="{{ '1' if _st else '0' }}" onchange="this.dataset.touched='1'"
                                style="padding:0.55rem 0.7rem;border:1px solid var(--gray-300);border-radius:0.4rem;font-size:0.85rem;box-sizing:border-box;background:white;">
                             <option value="Pending" {% if _st == 'Pending' or not _st %}selected{% endif %}>Pending</option>
                             <option value="Received" {% if _st == 'Received' %}selected{% endif %}>Received</option>
                         </select>
+                        {% endif %}
                     </div>
                     <input type="text" name="inst{{ i }}_note" placeholder="Note (optional)" value="{{ _nt or '' }}"
                            style="margin-top:0.4rem;width:100%;padding:0.55rem 0.7rem;border:1px solid var(--gray-300);border-radius:0.4rem;font-size:0.85rem;box-sizing:border-box;" />

@@ -14,6 +14,7 @@
   .pf-badge { display:inline-block; padding:2px 9px; border-radius:999px; font-size:0.72rem; font-weight:700; }
   .pf-rec { background:#DCFCE7; color:#166534; }
   .pf-due { background:#FEF3C7; color:#92400E; }
+  .pf-closed { background:#F1F5F9; color:#475569; }
   .pf-empty { color:var(--gray-500); font-size:0.9rem; padding:14px 4px; }
 </style>
 <div class="pf-wrap"><div class="pf-inner">
@@ -41,10 +42,16 @@
           <td><input class="pf-inp" type="date" name="due_date" value="{{ x.date }}"></td>
           <td><input class="pf-inp" style="width:120px;" type="text" name="method" value="{{ x.method }}" placeholder="e.g. Bank Transfer"></td>
           <td>
-            <select class="pf-inp" name="status">
+            <select class="pf-inp" name="status" onchange="pfStatusChanged(this)">
               <option value="Pending" {% if x.status|lower != 'received' %}selected{% endif %}>Pending</option>
               <option value="Received" {% if x.status|lower == 'received' %}selected{% endif %}>Received</option>
+              <option value="Not Receivable">{{ not_receivable_label }}</option>
             </select>
+            {# Shown only when "Not receivable" is picked; a reason is required
+               (the server refuses a close without one). #}
+            <input class="pf-inp pf-reason" type="text" name="close_reason" maxlength="500"
+                   placeholder="Reason, e.g. Client backed out on 16 Dec"
+                   style="display:none;margin-top:6px;width:230px;">
           </td>
           <td><button class="pf-btn" type="submit">Save</button></td>
           </form>
@@ -81,5 +88,53 @@
     </div>
     {% else %}<div class="pf-empty">No received payments yet.</div>{% endif %}
   </div>
+
+  {# ── Closed – not receivable (client backed out) — founder 2026-12-16 ── #}
+  {% if closed %}
+  <div class="pf-card">
+    <div class="pf-h"><span class="pf-badge pf-closed">Closed</span> Closed – not receivable ({{ closed|length }})</div>
+    <p style="margin:-4px 0 10px;font-size:0.8rem;color:var(--gray-500);">The client backed out — these are no longer due and are not counted anywhere as money owed.{% if is_admin %} Reopen puts one back into Payment Due.{% endif %}</p>
+    <div style="overflow-x:auto;">
+    <table class="pf-table">
+      <thead><tr><th>Client</th><th>Reg No.</th>{% if is_admin %}<th>Counsellor</th>{% endif %}<th>Installment</th><th>Amount (incl GST)</th><th>Reason</th><th>Closed by</th>{% if is_admin %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+        {% for x in closed %}
+        <tr>
+          <td><b style="color:var(--navy);">{{ x.name | dr_name }}</b></td>
+          <td>{{ x.registration_number|format_reg }}</td>
+          {% if is_admin %}<td>{{ x.counsellor_name or '—' }}</td>{% endif %}
+          <td>{{ x.ordinal }}</td>
+          <td style="color:var(--gray-500);">{{ x.cur or '₹' }}{{ '{:,.0f}'.format(x.total) }}</td>
+          <td style="max-width:260px;">{{ x.close_reason or '—' }}
+            {% if x.refund_client_id %}<div style="margin-top:3px;"><a href="/admin/refund-requests/{{ x.refund_client_id }}/worksheet" style="font-size:0.75rem;color:var(--orange);font-weight:600;text-decoration:none;">Refund worksheet →</a></div>{% endif %}
+          </td>
+          <td style="font-size:0.8rem;">{{ x.closed_by_name or '—' }}{% if x.closed_at %}<div style="color:var(--gray-500);font-size:0.74rem;">{{ x.closed_at|format_datetime }}</div>{% endif %}</td>
+          {% if is_admin %}
+          <td>
+            <form method="POST" action="/payments/instalment/{{ x.registration_id }}/{{ x.inst_no }}/reopen"
+                  onsubmit="return confirm('Reopen this instalment? It goes back to Payment Due.');" style="margin:0;">
+              <input type="hidden" name="next" value="/sales/payment-followup">
+              <button class="pf-btn" type="submit" style="background:#fff;color:var(--navy);border:1px solid var(--gray-300);">Reopen</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+  {% endif %}
 </div></div>
+<script>
+// "Not receivable" needs a reason: reveal + require the reason box only then.
+function pfStatusChanged(sel) {
+  var box = sel.parentNode.querySelector('.pf-reason');
+  if (!box) return;
+  var on = sel.value === 'Not Receivable';
+  box.style.display = on ? 'block' : 'none';
+  box.required = on;
+  if (on) box.focus();
+}
+</script>
 {% endblock %}
