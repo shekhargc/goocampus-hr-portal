@@ -11458,6 +11458,11 @@ def dashboard():
             WHERE w.status = 'approved' AND w.from_date <= ? AND w.to_date >= ?
             ORDER BY e.name
         ''', (today, today)).fetchall()
+        # WFH is a working-day thing: nobody is "working from home" on a weekend or holiday.
+        _t = datetime.strptime(str(today)[:10], '%Y-%m-%d')
+        if _t.weekday() >= 5 or conn.execute("SELECT 1 FROM holidays WHERE holiday_date = ?",
+                                             (str(today)[:10],)).fetchone():
+            wfh_today = []
     except Exception:
         wfh_today = []
 
@@ -13583,6 +13588,10 @@ def hr_attendance_calendar():
                                   "AND from_date <= ? AND to_date >= ?", (emp_id, last, first)).fetchall():
                 for dn in range(1, ndays + 1):
                     ds = f'{year}-{month:02d}-{dn:02d}'
+                    # Like leave, WFH counts only on working days: a Sat/Sun or holiday inside the
+                    # range stays Weekend / Holiday (founder 2026-12-16).
+                    if (days.get(dn) or {}).get('code') in ('weekend', 'holiday'):
+                        continue
                     if str(r['from_date'])[:10] <= ds <= str(r['to_date'])[:10]:
                         days[dn] = {'code': 'wfh', 'label': 'Work from home', 'extra': ''}
             # Official travel / outstation (approved)
@@ -18563,6 +18572,23 @@ def apply_wfh():
             conn.close()
             return redirect(url_for('apply_wfh'))
 
+        # Like leave, WFH only counts on working days (Mon–Fri, not a holiday) — founder 2026-12-16.
+        try:
+            _hol = {str(h['holiday_date'])[:10] for h in conn.execute(
+                "SELECT holiday_date FROM holidays WHERE holiday_date >= ? AND holiday_date <= ?",
+                (from_date, to_date)).fetchall()}
+        except Exception:
+            _hol = set()
+        _wd, _cur = 0, from_dt
+        while _cur <= to_dt:
+            if _cur.weekday() < 5 and _cur.strftime('%Y-%m-%d') not in _hol:
+                _wd += 1
+            _cur += timedelta(days=1)
+        if _wd == 0:
+            flash('Those dates are only weekends / holidays — there is no working day to work from home.', 'error')
+            conn.close()
+            return redirect(url_for('apply_wfh'))
+
         conn.execute('''
             INSERT INTO wfh_requests (employee_id, from_date, to_date, reason)
             VALUES (?, ?, ?, ?)
@@ -18586,7 +18612,15 @@ def apply_wfh():
         flash(msg, 'success')
         return redirect(url_for('my_wfh_requests'))
 
-    return render_template('apply_wfh.html', user=user,
+    try:
+        _c = get_db()
+        holiday_dates = sorted({str(h['holiday_date'])[:10] for h in _c.execute(
+            "SELECT holiday_date FROM holidays WHERE holiday_date >= ?",
+            ((datetime.now() - timedelta(days=60)).strftime('%Y-%m-%d'),)).fetchall()})
+        _c.close()
+    except Exception:
+        holiday_dates = []
+    return render_template('apply_wfh.html', user=user, holiday_dates=holiday_dates,
                     active_section='hr')
 
 
