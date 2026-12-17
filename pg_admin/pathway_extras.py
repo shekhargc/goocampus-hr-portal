@@ -608,10 +608,49 @@ def admin_report_update(rep_id):
     return redirect(url_for('pg_pathway_reports', status=f.get('back_status') or 'open'))
 
 
+def api_stages_patch():
+    """POST /api/pg/pathway/stages/patch (X-News-Key) {country, stage_no, auto_key?, doc_codes?} → sets ONLY these two
+    fields on one existing stage (e.g. the 'Build your one-page profile' step ticks itself when a CV is uploaded).
+    An auto_key the team already set is never replaced."""
+    from pg_admin.routes.api_news_ingest import _ok
+    if not _ok():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    d = request.get_json(silent=True) or {}
+    country = _s(d.get('country'), 20).lower()
+    try:
+        no = int(d.get('stage_no'))
+    except (TypeError, ValueError):
+        return jsonify({'ok': False, 'error': 'need stage_no'}), 400
+    conn = get_db()
+    try:
+        r = conn.execute("SELECT id, title, auto_key, doc_codes FROM pg_pathway_stages WHERE country = ? AND stage_no = ?",
+                         (country, no)).fetchone()
+        if not r:
+            return jsonify({'ok': False, 'error': 'no such stage'}), 404
+        sets, p = [], []
+        if d.get('auto_key') and not (r['auto_key'] or '').strip():
+            sets.append('auto_key = ?'); p.append(_s(d['auto_key'], 40))
+        if isinstance(d.get('doc_codes'), list):
+            have = json.loads(r['doc_codes'] or '[]')
+            merged = have + [_s(c, 40) for c in d['doc_codes'] if _s(c, 40) and _s(c, 40) not in have]
+            if merged != have:
+                sets.append('doc_codes = ?'); p.append(json.dumps(merged))
+        if sets:
+            conn.execute("UPDATE pg_pathway_stages SET " + ", ".join(sets) + ", updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                         p + [r['id']])
+            conn.commit()
+        row = conn.execute("SELECT stage_no, title, auto_key, doc_codes FROM pg_pathway_stages WHERE id = ?",
+                           (r['id'],)).fetchone()
+        return jsonify({'ok': True, 'changed': bool(sets), 'stage': dict(row)})
+    finally:
+        conn.close()
+
+
 def register(app):
     from core.auth import login_required
     app.add_url_rule('/api/pg/pathway/report', 'api_pg_pathway_report', api_report, methods=['POST'])
     app.add_url_rule('/api/pg/pathway/costs/import', 'api_pg_pathway_costs_import', api_costs_import, methods=['POST'])
+    app.add_url_rule('/api/pg/pathway/stages/patch', 'api_pg_pathway_stages_patch', api_stages_patch, methods=['POST'])
     app.add_url_rule('/api/pg/foreign-colleges', 'api_pg_foreign_colleges', api_foreign_colleges, methods=['GET'])
     app.add_url_rule('/api/pg/foreign-colleges/import', 'api_pg_foreign_colleges_import', api_foreign_colleges_import,
                      methods=['POST'])
