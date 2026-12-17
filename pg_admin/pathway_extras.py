@@ -165,9 +165,22 @@ def cost_estimate(conn, country, route, reg=''):
     try:
         ensure(conn)
         key = _cost_route_key(conn, country, route, reg)
-        if not key:
-            return None
-        t = route_totals(conn, country, key)
+        if key:
+            t = route_totals(conn, country, key)
+        else:
+            # no authority chosen yet (UAE: dha_gp / doh_gp …): the range across every authority for this route
+            keys = [r['route'] for r in conn.execute(
+                "SELECT DISTINCT route FROM pg_pathway_cost_items WHERE country = ? AND is_active AND route LIKE ?",
+                (country, '%\\_' + route)).fetchall()] if route else []
+            ts = [route_totals(conn, country, k) for k in keys]
+            ts = [x for x in ts if x['inr_max']]
+            if not ts:
+                return None
+            key = keys[0]
+            cats = []
+            for x in ts:
+                cats += [c for c in x['categories'] if c not in cats]
+            t = {'inr_min': min(x['inr_min'] for x in ts), 'inr_max': max(x['inr_max'] for x in ts), 'categories': cats}
         if not t['inr_max']:
             return None
         meta = conn.execute("SELECT * FROM pg_pathway_cost_routes WHERE country = ? AND route = ?",
