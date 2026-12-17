@@ -15,7 +15,7 @@
 <form method="post" class="cf-grid" style="margin-top:0.4rem;">
   {% if c %}<input type="hidden" name="id" value="{{ c.id }}">{% endif %}
   <label class="cf-sub" style="grid-column:1/-1;">Title *<input class="cf-in" name="title" required value="{{ c.title if c else '' }}"></label>
-  <label class="cf-sub">Country<select class="cf-in" name="country"><option value="">—</option>{% for k, v in countries.items() %}<option value="{{ k }}" {{ 'selected' if c and c.country == k }}>{{ v }}</option>{% endfor %}<option value="india" {{ 'selected' if c and c.country == 'india' }}>India</option></select></label>
+  <label class="cf-sub">Country<select class="cf-in" name="country"><option value="">—</option>{% for k, v in countries.items() %}<option value="{{ k }}" {{ 'selected' if c and c.country == k }}>{{ v }}</option>{% endfor %}</select></label>
   <label class="cf-sub">City<input class="cf-in" name="city" value="{{ c.city if c else '' }}"></label>
   <label class="cf-sub">Venue<input class="cf-in" name="venue" value="{{ c.venue if c else '' }}"></label>
   <label class="cf-sub">Mode<select class="cf-in" name="mode">{% for m, l in [('in_person','In person'),('online','Online'),('hybrid','Hybrid')] %}<option value="{{ m }}" {{ 'selected' if c and c.mode == m }}>{{ l }}</option>{% endfor %}</select></label>
@@ -42,21 +42,59 @@
 
   <div class="cf-card">
     <div class="cf-h">Events ({{ rows|length }})</div>
+    {# bulk checklist (founder 2026-12-17): tick many, then show / hide them in one go #}
+    <form id="cf-bulk" method="post" action="{{ url_for('pg_conferences_bulk') }}"></form>
+    <div style="display:flex;flex-wrap:wrap;gap:0.45rem;align-items:center;margin-bottom:0.6rem;padding:0.6rem 0.7rem;background:#f8fafc;border-radius:10px;position:sticky;top:0;z-index:5;">
+      <label class="cf-sub" style="font-weight:700;"><input type="checkbox" id="cf-all"> Select all</label>
+      <button type="button" class="cf-btn" style="background:#e2e8f0;color:#1e293b;" data-pick="hidden">Select hidden</button>
+      <button type="button" class="cf-btn" style="background:#e2e8f0;color:#1e293b;" data-pick="confirmed">Select confirmed dates</button>
+      <button type="button" class="cf-btn" style="background:#e2e8f0;color:#1e293b;" data-pick="none">Clear</button>
+      <span class="cf-sub" id="cf-count" style="margin-left:auto;">0 selected</span>
+      <button class="cf-btn" style="background:#047857;" form="cf-bulk" name="action" value="show">Show selected to doctors</button>
+      <button class="cf-btn" style="background:#b91c1c;" form="cf-bulk" name="action" value="hide">Hide selected</button>
+    </div>
     {% for c in rows %}
     {% set past = (c.end_date or c.start_date) and (c.end_date or c.start_date) < today %}
-    <details style="border-top:1px solid var(--gray-100);padding:0.45rem 0;">
+    {% set expected = (c.description or '').startswith('EXPECTED') %}
+    <div style="display:flex;gap:0.55rem;align-items:flex-start;border-top:1px solid var(--gray-100);padding:0.45rem 0;">
+      <input type="checkbox" name="ids" value="{{ c.id }}" form="cf-bulk" class="cf-pick" style="margin-top:0.25rem;width:17px;height:17px;"
+             data-hidden="{{ 0 if c.is_active else 1 }}" data-confirmed="{{ 0 if expected or not c.start_date else 1 }}">
+      <details style="flex:1;">
       <summary style="cursor:pointer;font-size:0.86rem;{{ 'opacity:.6;' if past }}">
         <b>{{ c.title }}</b>
         <span class="cf-sub">· {{ c.start_date.strftime('%d %b %Y') if c.start_date else 'date tbc' }}{% if c.end_date and c.end_date != c.start_date %} – {{ c.end_date.strftime('%d %b %Y') }}{% endif %}{% if c.city %} · {{ c.city }}{% endif %}{% if c.country %}, {{ countries.get(c.country, c.country|title) }}{% endif %}{% if c.speciality %} · {{ c.speciality }}{% endif %}</span>
+        {% if expected %}<span class="cf-pill" style="background:#fef3c7;color:#92400e;">dates to check</span>{% endif %}
         {% if past %}<span class="cf-pill" style="background:#e5e7eb;color:#374151;">past</span>{% endif %}
-        {% if not c.is_active %}<span class="cf-pill" style="background:#fee2e2;color:#991b1b;">hidden</span>{% endif %}
+        {% if not c.is_active %}<span class="cf-pill" style="background:#fee2e2;color:#991b1b;">hidden</span>{% else %}<span class="cf-pill" style="background:#dcfce7;color:#166534;">shown to doctors</span>{% endif %}
         {% if c.saves %}<span class="cf-pill" style="background:#ecfdf5;color:#065f46;">{{ c.saves }} doctor{{ 's' if c.saves != 1 }} marked</span>{% endif %}
+        {% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener" class="cf-sub" style="margin-left:0.3rem;" onclick="event.stopPropagation()">official page ↗</a>{% endif %}
       </summary>
       {{ form(c) }}
-    </details>
+      </details>
+    </div>
     {% else %}
     <div class="cf-sub">No events yet. Add the first one above.</div>
     {% endfor %}
   </div>
+<script>
+(function () {
+  var picks = Array.prototype.slice.call(document.querySelectorAll('.cf-pick'));
+  var all = document.getElementById('cf-all'), cnt = document.getElementById('cf-count');
+  function count() { var n = picks.filter(function (p) { return p.checked; }).length; cnt.textContent = n + ' selected'; all.checked = n && n === picks.length; }
+  picks.forEach(function (p) { p.addEventListener('change', count); });
+  all.addEventListener('change', function () { picks.forEach(function (p) { p.checked = all.checked; }); count(); });
+  document.querySelectorAll('[data-pick]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var k = b.getAttribute('data-pick');
+      picks.forEach(function (p) { p.checked = k === 'none' ? false : p.getAttribute('data-' + k) === '1'; });
+      count();
+    });
+  });
+  document.getElementById('cf-bulk').addEventListener('submit', function (e) {
+    var n = picks.filter(function (p) { return p.checked; }).length;
+    if (!n) { e.preventDefault(); alert('Tick at least one event first.'); }
+  });
+})();
+</script>
 </div>
 {% endblock %}
