@@ -155,6 +155,10 @@ def ensure(conn):
         is_active BOOLEAN DEFAULT TRUE, admin_edited BOOLEAN DEFAULT FALSE, updated_by TEXT DEFAULT '',
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (country, code))''')
     conn.commit()
+    # Level 2 tables (costs / reports / FMG list) — created here, BEFORE any request writes: their own ensure()
+    # commits, which must never happen in the middle of an onboarding preview (that one rolls back)
+    from pg_admin import pathway_extras
+    pathway_extras.ensure(conn)
     _READY['done'] = True
 
 
