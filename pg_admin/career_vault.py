@@ -34,6 +34,8 @@ PLANS = {'neet_pg': 'NEET-PG in India', 'international': 'Work or train abroad',
 COUNTRIES = {'uae': 'UAE', 'saudi': 'Saudi Arabia', 'australia': 'Australia', 'uk': 'United Kingdom',
              'qatar': 'Qatar', 'germany': 'Germany', 'canada': 'Canada', 'usmle': 'USA (USMLE)', 'oman': 'Oman', 'other': 'Other'}
 
+CONF_COUNTRIES = {'india': 'India', **COUNTRIES}   # conferences: India events too (founder 2026-12-17)
+
 # What a doctor typically needs for licensing / PSV abroad. 'core' = shown as the checklist.
 DOC_TYPES = [
     ('passport', 'Passport (first + last page)', True),
@@ -547,7 +549,7 @@ def api_conferences():
         rows = conn.execute("SELECT * FROM pg_conferences WHERE " + " AND ".join(where) +
                             " ORDER BY start_date NULLS LAST, id LIMIT 300", p).fetchall()
         return jsonify({'ok': True, 'conferences': [_conf_out(r, mine.get(r['id'])) for r in rows],
-                        'countries': [{'code': k, 'label': v} for k, v in COUNTRIES.items()]})
+                        'countries': [{'code': k, 'label': v} for k, v in CONF_COUNTRIES.items()]})
     return _run(go)
 
 
@@ -570,7 +572,7 @@ def api_conference_mark(conf_id):
         added = False
         if st == 'attended' and d.get('add_to_portfolio'):
             entry = {'name': c['title'], 'kind': 'Attended',
-                     'place': ', '.join(x for x in (c['city'], COUNTRIES.get(c['country'], c['country'])) if x),
+                     'place': ', '.join(x for x in (c['city'], CONF_COUNTRIES.get(c['country'], c['country'])) if x),
                      'date': c['start_date'].strftime('%Y-%m') if c['start_date'] else None}
             try:
                 entry['cpd'] = float(c['cpd_points']) if c['cpd_points'] else None
@@ -622,8 +624,43 @@ def admin_conferences():
             "SELECT c.*, (SELECT COUNT(*) FROM pg_conference_saves s WHERE s.conference_id = c.id) AS saves "
             "FROM pg_conferences c ORDER BY (COALESCE(c.end_date, c.start_date) < CURRENT_DATE), c.start_date NULLS LAST, c.id"
         ).fetchall()]
-        return render_template('pg_admin/conferences.html', rows=rows, countries=COUNTRIES,
+        return render_template('pg_admin/conferences.html', rows=rows, countries=CONF_COUNTRIES,
                                today=date.today(), active_section='goocampus_in')
+    finally:
+        conn.close()
+
+
+def api_conferences_import():
+    """POST /api/pg/career/conferences/import (X-News-Key) {conferences:[{title, country, city, venue, start_date,
+    end_date, speciality, organiser, url, mode, description}]} → researched events land HIDDEN (is_active false) so the
+    team approves each one in admin by ticking Active. Same title + start date already there → skipped."""
+    from pg_admin.routes.api_news_ingest import _ok
+    if not _ok():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    items = (request.get_json(silent=True) or {}).get('conferences') or []
+    conn = get_db()
+    try:
+        ensure(conn)
+        added = skipped = 0
+        for c in items[:500]:
+            t = (str(c.get('title') or '')).strip()[:250]
+            sd = _d(c.get('start_date'))
+            if not t:
+                continue
+            if conn.execute("SELECT 1 FROM pg_conferences WHERE lower(title) = lower(?) AND start_date IS NOT DISTINCT FROM ?::date",
+                            (t, sd)).fetchone():
+                skipped += 1
+                continue
+            g = lambda k, n: (str(c.get(k) or '')).strip()[:n]
+            mode = c.get('mode') if c.get('mode') in ('in_person', 'online', 'hybrid') else 'in_person'
+            conn.execute("INSERT INTO pg_conferences (title, country, city, venue, start_date, end_date, speciality, organiser, "
+                         "url, mode, description, is_active, created_by) VALUES (?,?,?,?,?::date,?::date,?,?,?,?,?,FALSE,?)",
+                         (t, g('country', 20).lower(), g('city', 120), g('venue', 200), sd, _d(c.get('end_date')),
+                          g('speciality', 120), g('organiser', 200), g('url', 500), mode, g('description', 2000),
+                          'research (needs approval)'))
+            added += 1
+        conn.commit()
+        return jsonify({'ok': True, 'added': added, 'skipped': skipped})
     finally:
         conn.close()
 
@@ -641,6 +678,8 @@ def register(app):
                      methods=['DELETE'])
     app.add_url_rule('/api/pg/my/cv', 'api_pg_my_cv', api_cv, methods=['GET'])
     app.add_url_rule('/api/pg/career/conferences', 'api_pg_career_conferences', api_conferences, methods=['GET'])
+    app.add_url_rule('/api/pg/career/conferences/import', 'api_pg_career_conferences_import', api_conferences_import,
+                     methods=['POST'])
     app.add_url_rule('/api/pg/career/conferences/<int:conf_id>', 'api_pg_career_conference', api_conference_mark,
                      methods=['POST'])
     app.add_url_rule('/admin/pg/conferences', 'pg_conferences_admin', login_required(admin_conferences),
