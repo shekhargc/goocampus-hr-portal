@@ -134,3 +134,4 @@ sequenceDiagram
 - Admin screens + engine: [goocampus.in commercial](../../MAP.md) rows and
   `pg_admin/PRICING_API_CONTRACT.md`.
 - Leads from the .in site flow into the CRM via `POST /api/pg/lead`.
+- International dashboard (abroad pathways, guides, costs, conferences): [international-pathways](international-pathways.md).
