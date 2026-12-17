@@ -65,6 +65,7 @@ COUNTRY_REQ_EXP = {'uae': REQ_EXP_YEARS,
                    'saudi': {'gp': 1, 'specialist': 2},       # SCFHS: GP 12 months' experience; Registrar 2 yrs post-PG
                    'australia': {'gp': 0, 'specialist': 0}}   # AMC / college pathways: no fixed experience before applying
 REG_SHORT = {'dha': 'DHA', 'doh': 'DoH', 'sha': 'SHA', 'mohap': 'MOHAP', 'scfhs': 'SCFHS', 'amc': 'AMC', 'ahpra': 'Ahpra'}
+MULTI_DOCS = ('experience', 'other', 'english_test', 'licence_exam')   # documents a doctor may have several of
 USD_TO_AED = 3.6725          # UAE dirham's official peg to the US dollar (for the approximate total only)
 _READY = {'done': False}
 
@@ -266,9 +267,12 @@ def generic(conn, country):
     ph = phases(conn, country)
     stages = [_stage_out(dict(s), titles, ph) for s in conn.execute(
         "SELECT * FROM pg_pathway_stages WHERE country = ? AND is_active ORDER BY stage_no", (country,)).fetchall()]
-    return {'country': country, 'generic': True, 'routes': _routes(conn, country),
+    routes = _routes(conn, country)
+    for r in routes:                       # approximate overall cost per way in (Overview "Ways in" cards)
+        r['cost_estimate'] = _extras().cost_estimate(conn, country, r['code'], '')
+    return {'country': country, 'generic': True, 'routes': routes,
             'phases': [{'phase_no': n, 'label': l} for n, l in ph.items()], 'journey': journey(conn, country),
-            'stages': stages}
+            'stages': stages, 'disclaimer': _extras().disclaimer(conn)}
 
 
 def _target(country, code):
@@ -335,6 +339,18 @@ def _have_docs(conn, user_id):
         return set()
 
 
+def _doc_counts(conn, user_id):
+    """{doc_type: how many uploaded} — e.g. one experience letter per job (founder 2026-12-17)."""
+    try:
+        return {r['doc_type']: r['n'] for r in conn.execute(
+            "SELECT doc_type, COUNT(*) AS n FROM pg_doctor_documents WHERE user_id = ? AND deleted_at IS NULL "
+            "GROUP BY doc_type", (user_id,)).fetchall()}
+    except Exception:
+        try: conn.rollback()
+        except Exception: pass
+        return {}
+
+
 def _academic(conn, user_id):
     """Indian graduate / FMG answers from pg_users (shared by every dashboard). Booleans stay None = not answered."""
     try:
@@ -394,7 +410,8 @@ def plan(conn, user_id, country):
                        'done_date': p['done_date'].isoformat() if p.get('done_date') else None,
                        'note': p.get('note') or ''})
     labels = _doc_labels()
-    have = _have_docs(conn, user_id)
+    counts = _doc_counts(conn, user_id)
+    have = set(counts)
     rs = REG_SHORT.get(reg, 'your authority')
     for st in stages:
         st['done_question'] = st['done_question'].replace('{REG}', rs)
@@ -402,6 +419,14 @@ def plan(conn, user_id, country):
         if st['auto_key'] == 'target_area':
             if tgt and tgt['code'] != 'undecided':
                 st['answer'] = tgt['label'] + (f" ({REG_SHORT.get(reg, '')})" if reg else '')
+                if st['status'] == 'todo':
+                    st['status'] = 'done'
+            else:
+                st['answer'] = ''
+        # 'Build your one-page profile' completes itself once a CV is in My Documents (founder 2026-12-17)
+        elif st['auto_key'] == 'cv':
+            if 'cv' in have:
+                st['answer'] = 'CV uploaded in My Documents'
                 if st['status'] == 'todo':
                     st['status'] = 'done'
             else:
@@ -416,7 +441,9 @@ def plan(conn, user_id, country):
                                                      if c not in st['doc_codes']] + st['doc_codes'][k:]
             st['needs'] = [labels.get(c, c) for c in st['doc_codes']]
         # the step's own documents, ticked from My Documents — upload right inside the step
-        st['documents'] = [{'code': c, 'label': labels.get(c, c), 'have': c in have} for c in st['doc_codes']]
+        # experience letters: one per job, so several uploads (multi: True → show "add another")
+        st['documents'] = [{'code': c, 'label': labels.get(c, c), 'have': c in have, 'count': counts.get(c, 0),
+                            'multi': c in MULTI_DOCS} for c in st['doc_codes']]
     counted = [s for s in stages if s['status'] != 'na']
     done = sum(1 for s in counted if s['status'] == 'done')
     nxt = next((s for s in stages if s['status'] in ('todo', 'doing')), None)
@@ -447,7 +474,15 @@ def plan(conn, user_id, country):
             'estimate': est, 'timeline': tl, 'onboarding': onboarding,
             'academic': acad, 'mbbs_from_options': [{'code': 'india', 'label': 'India'},
                                                     {'code': 'abroad', 'label': 'Abroad (foreign medical graduate, FMG)'}],
-            'cost_total': _cost_total(stages, reg, country)}
+            'cost_total': _cost_total(stages, reg, country),
+            # Level 2 (2026-12-17): ONE approximate overall pathway cost (items stay in admin) + the disclaimer
+            'cost_estimate': _extras().cost_estimate(conn, country, route, reg),
+            'disclaimer': _extras().disclaimer(conn)}
+
+
+def _extras():
+    from pg_admin import pathway_extras
+    return pathway_extras
 
 
 # ── doctor APIs (X-PG-Key + doctor Bearer token; International gate) ────────
@@ -526,6 +561,17 @@ def _save_profile(conn, u, country, d, route, exp, td, cid, cname, area):
             if not m:
                 return jsonify({'ok': False, 'error': 'bad_college'}), 400
             cname = m['college_name']
+        fid = d.get('foreign_college_id')
+        if fid not in (None, '') and not cid:      # FMG: picked from the foreign-university list (2026-12-17)
+            try:
+                fc = _extras().foreign_college(conn, int(fid))
+            except (TypeError, ValueError):
+                fc = None
+            if not fc:
+                return jsonify({'ok': False, 'error': 'bad_foreign_college'}), 400
+            cname = fc['name'] + (f", {fc['city']}" if fc.get('city') else '')
+            if not d.get('mbbs_country'):
+                d = {**d, 'mbbs_country': fc['country']}
         # PARTIAL-SAFE (2026-11-19, website wizard saves step by step): a field the request does not send keeps its
         # saved value; a brand-new profile starts from the column defaults
         conn.execute("INSERT INTO pg_pathway_profile (user_id, country) VALUES (?, ?) ON CONFLICT (user_id, country) "
@@ -588,6 +634,15 @@ def _save_profile(conn, u, country, d, route, exp, td, cid, cname, area):
                              "DO UPDATE SET status = 'done', done_date = COALESCE(pg_pathway_progress.done_date, CURRENT_DATE), "
                              "started_date = COALESCE(pg_pathway_progress.started_date, CURRENT_DATE)",
                              (u['id'], r['id'], country))
+        # what the doctor told the planner fills an EMPTY Portfolio → Education (MBBS college/year, PG) — 2026-12-17
+        pg = {'degree': str(d.get('pg_degree') or '').strip()[:20], 'speciality': d.get('pg_speciality'),
+              'institution': d.get('pg_institution')} if d.get('pg_degree') else None
+        if cname or pg:
+            try:
+                yr = int(d.get('mbbs_year')) if str(d.get('mbbs_year') or '').isdigit() else None
+            except (TypeError, ValueError):
+                yr = None
+            _extras().seed_portfolio(conn, u['id'], cname, yr, pg)
         return None
 
 
@@ -616,7 +671,12 @@ def api_onboard():
         u, err = _doctor_gated(conn)
         if err:
             return err
-        bad = _save_profile(conn, u, country, d, route, exp, None, None, '', area)
+        try:
+            cid = int(d.get('mbbs_college_id')) if d.get('mbbs_college_id') not in (None, '') else None
+        except (TypeError, ValueError):
+            return jsonify({'ok': False, 'error': 'bad_college'}), 400
+        bad = _save_profile(conn, u, country, d, route, exp, None, cid, str(d.get('mbbs_college') or '').strip()[:250],
+                            area)
         if bad:
             return bad
         valid = {r['id'] for r in conn.execute("SELECT id FROM pg_pathway_stages WHERE country = ? AND is_active",
@@ -978,6 +1038,8 @@ def admin_save_regulator():
 
 def register(app):
     from core.auth import login_required
+    from pg_admin import pathway_extras          # Level 2 (2026-12-17): costs, disclaimer, error reports, FMG list
+    pathway_extras.register(app)
     app.add_url_rule('/api/pg/pathway', 'api_pg_pathway', api_plan, methods=['GET'])
     app.add_url_rule('/api/pg/pathway/profile', 'api_pg_pathway_profile', api_profile, methods=['POST'])
     app.add_url_rule('/api/pg/pathway/onboard', 'api_pg_pathway_onboard', api_onboard, methods=['POST'])

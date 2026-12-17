@@ -1,7 +1,7 @@
 {% extends "pg_admin/pg_admin_base.html" %}
 {% block title %}Pathway Support Requests{% endblock %}
 
-
+{% block section_extra_css %}{% include "pg_admin/_mi_css.html" %}{% endblock %}
 
 {% block section_content %}
 {% set sc = {'New':['#eef2ff','#3730a3'],'Called':['#e0f2fe','#075985'],'Quoted':['#fef9c3','#854d0e'],'Paid':['#dcfce7','#166534'],'In progress':['#f3e8ff','#6b21a8'],'Done':['#dcfce7','#14532d'],'Not interested':['#fee2e2','#991b1b'],'Closed':['#f3f4f6','#374151']} %}
