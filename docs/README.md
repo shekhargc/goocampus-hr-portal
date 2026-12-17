@@ -6,6 +6,8 @@ work can jump straight to the right code.
 
 ## Start here
 
+**➡ New owner / handover: read [HANDOVER.md](HANDOVER.md) first** (all systems, services, process, backups, recovery).
+
 0. **[EXPLAINER.md](EXPLAINER.md)** — plain-English, cover-to-cover walkthrough of the whole system
    (no code, no jargon). Best first read for a non-technical person or a new hire.
 1. **[ARCHITECTURE.md](ARCHITECTURE.md)** — what the app is, tech stack, the core business flow, code
@@ -31,6 +33,14 @@ work can jump straight to the right code.
 | [finance.md](sections/finance.md) | Budget, revenue streams, product economics, salaries, subscriptions |
 | [access-permissions.md](sections/access-permissions.md) | Login, roles, **Access Master** (the security backbone), navigation |
 | [partners-college.md](sections/partners-college.md) | Partner portal + College module (predictor, NEET-PG) |
+| [payments-refunds.md](sections/payments-refunds.md) | Instalments, approvals, Not receivable, payments hub, refunds, internal transfers, receipts, AUD forex |
+| [client-dashboard.md](sections/client-dashboard.md) | Client dashboard, phone app + push, live chat, welcome call, resume/CV |
+| [payroll.md](sections/payroll.md) | Salary template, monthly run, payslips |
+| [cash-expenses.md](sections/cash-expenses.md) | Petty-cash ledger |
+| [logins-and-sessions.md](sections/logins-and-sessions.md) | How every kind of user logs in (password, WhatsApp/SMS OTP), sessions |
+| [platform-operations.md](sections/platform-operations.md) | Render, R2, email, WhatsApp/SMS, health board, jobs, backups, recovery runbook |
+| [international-pathways.md](sections/international-pathways.md) | International Pathways (abroad countries, guides, costs, conferences) |
+| [goocampus-in/](goocampus-in/README.md) | goocampus.in in full: NEET PG data pipeline, news/documents/calendar, desk/events/mentors, Mac routines, the website + screenshots |
 
 ## One-paragraph summary
 
@@ -42,4 +52,4 @@ Postgres) at **`goocampus.org`**. The spine of the business: **sales closes a le
 gets an invite → registers and fills a form → sales + ops verify → a `plab_clients` master record
 is created → operations delivers the pathway → feedback measures the experience.**
 
-_Docs generated 2026-07-09. Keep them updated when a section changes materially._
+_Docs generated 2026-07-09; full handover refresh 2026-12-17. Keep them updated when a section changes materially._

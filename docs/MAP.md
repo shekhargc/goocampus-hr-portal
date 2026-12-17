@@ -72,3 +72,24 @@ Use this to jump straight to the code for any area **without scanning `app.py`**
 > **When an instruction comes in:** find the area here → open only those files. Most "add/change a
 > field/section" tasks touch: a route in app.py or a `routes/` module, a template, a table
 > `ensure_*`/`ALTER`, and (for gated sections) `ACCESS_ROUTE_MAP` + the sidebar.
+
+## Docs added / refreshed 17 Dec 2026 (handover)
+
+> app.py has grown to ~56.6k lines, so the `app.py Lnnn` line numbers above are approximate: search for the
+> function name instead. Start with [HANDOVER.md](HANDOVER.md).
+
+| Area | Route prefix | Code | Main tables | Doc |
+|---|---|---|---|---|
+| Instalments, approvals, Not receivable | `/sales/payment-followup` `/operations/payment-approvals` `/operations/payment-followup` `/payments/instalment/<reg>/<n>/reopen` | app.py `sales_payment_*`, `ops_payment_*`; `routes/instalment_closures.py` | client_registrations inst*, installment_approvals, installment_closures, ops_payments | [payments-refunds](sections/payments-refunds.md) |
+| Refunds + internal transfers | `/admin/refund-requests*` `/admin/refunds` `/admin/internal-transfers*` `/internal-transfers/*` | app.py `admin_refund_*`, `_execute_internal_transfer`; `routes/internal_transfers_completion.py` | refund_requests(+items), refunds, internal_transfers(+items) | [payments-refunds](sections/payments-refunds.md) |
+| Payments hub + Receipts | `/admin/payments` `/operations/receipts*` | app.py | ops_payments, receipts | [payments-refunds](sections/payments-refunds.md) |
+| Client dashboard, app (PWA), push, chat | `/client/dashboard` `/client/chat/*` `/client/push/*` `/client/sw.js` `/operations/chat*` `/admin/client-access` | app.py `client_dashboard`, `send_client_push`, `client_chat_*` | client_chat_messages, client_push_subscriptions, push_config, client_dashboard_pathways | [client-dashboard](sections/client-dashboard.md) |
+| Welcome call | `/client/welcome-call*` `/admin/client/<id>/welcome-call/*` | app.py `_notify_welcome_call_confirmed`, `_welcome_call_ics` | client_registrations wc_* | [client-dashboard](sections/client-dashboard.md) |
+| Resume / CV | `/operations/client/<id>/resume/*` `/operations/resumes` `/client/resume/*` | app.py `build_client_resume_ctx`, `ops_resumes_hub` | client_resumes | [client-dashboard](sections/client-dashboard.md) |
+| Services Summary / UK expenses / UK contracts | `/operations/*/services-summary` `/operations/plab/{expenses,service-prices,contracts}` | australia.py, app.py `_pathway_services_summary_data`, `uk_expenses.py`, `uk_contracts.py` | ops_service_meta, ops_service_prices, ops_price_uploads | [operations](sections/operations.md) |
+| Payroll & Payslips | `/hr/payroll*` `/my-payslips` | `routes/hr_payroll.py`, `routes/hr_payroll_import.py` | payroll tables | [payroll](sections/payroll.md) |
+| Cash Expenses | `/hr/cash-expenses*` `/hr/cash-pool*` | app.py | cash_expenses, cash_draws, cash_expense_audit | [cash-expenses](sections/cash-expenses.md) |
+| Logins / OTP (all user types) | `/login` `/login/send-otp` `/client/login/send-otp` `/partner/login/send-otp` `/api/pg/otp/*` | `core/otp_store.py`, `sms_utils.py` | login_otp_codes, pg_otps, pg_team_sessions | [logins-and-sessions](sections/logins-and-sessions.md) |
+| System Health, Bandwidth, diagnostics | `/admin/health` `/admin/bandwidth` `/admin/diag/*` `/healthz` | `routes/health.py`, `routes/bandwidth.py` | bandwidth_daily | [platform-operations](sections/platform-operations.md) |
+| Finance — Client Registrations | `/finance` `/finance/registrations*` | `routes/operations/finance_registrations.py` | client_registrations | [finance](sections/finance.md) |
+| goocampus.in — whole platform (NEET PG data, news, desk, events, mentors, Mac routines, website) | `/admin/pg/*` `/api/pg/*` | `pg_admin/`, `exam_engine/`, `tools/` | pg_* | [goocampus-in/](goocampus-in/README.md) |
