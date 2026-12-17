@@ -1,0 +1,39 @@
+{# shared list + slide-in drawer styles (copied from mgmt_inquiries.html) — International Pathways admin pages #}
+<style>
+  .mi-header h1 { font-size:1.5rem; font-weight:700; color:var(--navy); margin:0; }
+  .mi-header p { color:var(--gray-500); font-size:0.9rem; margin:0.15rem 0 1.1rem; }
+  .mi-controls { display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center; margin-bottom:1rem; }
+  .mi-controls input[type=text], .mi-controls select { padding:0.5rem 0.7rem; border:1px solid var(--gray-300);
+      border-radius:0.45rem; font-size:0.87rem; background:#fff; }
+  .mi-controls input[type=text]{ min-width:240px; }
+  .mi-btn { display:inline-flex; align-items:center; gap:0.4rem; padding:0.5rem 0.9rem; border-radius:0.45rem;
+      border:none; font-size:0.87rem; font-weight:600; cursor:pointer; text-decoration:none; }
+  .mi-btn-primary { background:var(--orange); color:#fff; }
+  .mi-btn-ghost { background:var(--gray-100); color:var(--navy); border:1px solid var(--gray-300); }
+  .mi-table { width:100%; border-collapse:collapse; background:#fff; border-radius:0.6rem; overflow:hidden; border:1px solid var(--gray-200); }
+  .mi-table th { background:var(--navy); color:#fff; text-align:left; padding:0.65rem 0.8rem; font-size:0.76rem;
+      text-transform:uppercase; letter-spacing:0.4px; }
+  .mi-table td { padding:0.6rem 0.8rem; border-top:1px solid var(--gray-100); font-size:0.86rem; vertical-align:top; }
+  .mi-table tr.mi-row { cursor:pointer; } .mi-table tr.mi-row:hover td { background:#f8fafc; }
+  .mi-name { font-weight:600; color:var(--navy); } .mi-sub { color:var(--gray-500); font-size:0.78rem; }
+  .chip { display:inline-block; padding:0.15rem 0.55rem; border-radius:1rem; font-size:0.72rem; font-weight:600; }
+  .b4 { background:#dcfce7; color:#166534; } .b3 { background:#e0f2fe; color:#075985; }
+  .b2 { background:#fef9c3; color:#854d0e; } .b1 { background:#f3f4f6; color:#374151; } .b0, .bn { background:#f3f4f6; color:#9ca3af; }
+  .mi-pager { display:flex; gap:0.4rem; justify-content:center; margin-top:1.2rem; align-items:center; }
+  .mi-pager a, .mi-pager span { padding:0.4rem 0.75rem; border:1px solid var(--gray-300); border-radius:0.4rem;
+      font-size:0.85rem; text-decoration:none; color:var(--navy); }
+  .mi-pager .cur { background:var(--navy); color:#fff; border-color:var(--navy); }
+  /* slide-in drawer */
+  .mi-drawer-bg { position:fixed; inset:0; background:rgba(15,23,42,0.35); z-index:900; display:none; }
+  .mi-drawer { position:fixed; top:0; right:0; height:100vh; width:min(520px,100vw); background:#fff; z-index:901;
+      box-shadow:-8px 0 24px rgba(0,0,0,0.15); overflow-y:auto; padding:1.2rem 1.3rem 2rem; display:none; }
+  .mi-drawer.open, .mi-drawer-bg.open { display:block; }
+  .mi-drawer h2 { font-size:1.15rem; color:var(--navy); margin:0 0 0.2rem; }
+  .mi-kv { display:grid; grid-template-columns:130px 1fr; gap:0.35rem 0.7rem; font-size:0.86rem; margin:0.8rem 0; }
+  .mi-kv div:nth-child(odd) { color:var(--gray-500); }
+  .mi-box { border:1px solid var(--gray-200); border-radius:0.6rem; padding:0.8rem; margin-top:0.9rem; }
+  .mi-box label { display:block; font-size:0.72rem; font-weight:700; color:var(--gray-500); text-transform:uppercase; margin:0.5rem 0 0.2rem; }
+  .mi-box select, .mi-box input, .mi-box textarea { width:100%; padding:0.45rem 0.6rem; border:1px solid var(--gray-300); border-radius:0.4rem; font-size:0.86rem; box-sizing:border-box; }
+  .mi-hist { border-top:1px solid var(--gray-100); padding:0.55rem 0; font-size:0.84rem; }
+  .mi-hist .who { color:var(--gray-500); font-size:0.75rem; }
+</style>

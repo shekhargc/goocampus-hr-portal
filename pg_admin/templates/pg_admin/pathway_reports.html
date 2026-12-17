@@ -1,0 +1,88 @@
+{% extends "pg_admin/pg_admin_base.html" %}
+{% block title %}Info Corrections{% endblock %}
+
+{% block section_extra_css %}{% include "pg_admin/_mi_css.html" %}{% endblock %}
+
+{% block section_content %}
+{% set sc = {'New':['#eef2ff','#3730a3'],'Checking':['#fef9c3','#854d0e'],'Fixed':['#dcfce7','#166534'],'Not an error':['#f3f4f6','#374151'],'Closed':['#f3f4f6','#374151']} %}
+<div class="mi-header">
+  <h1>Info Corrections</h1>
+  <p>Doctors tap “Report an error” on a pathway screen when they think something is wrong (a fee, a rule, a link). Check it on the official website, fix it in E-books &amp; Pathways or Pathway Costs, then mark it Fixed or Not an error.</p>
+</div>
+
+{% with msgs = get_flashed_messages(with_categories=true) %}
+  {% for cat, m in msgs %}
+  <div style="padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:0.88rem;background:{{ '#DCFCE7' if cat == 'success' else '#FEE2E2' }};color:{{ '#166534' if cat == 'success' else '#991B1B' }};">{{ m }}</div>
+  {% endfor %}
+{% endwith %}
+
+<form method="GET" class="mi-controls">
+  <select name="status" onchange="this.form.submit()">
+    <option value="open" {{ 'selected' if f_status == 'open' }}>Open (New + Checking)</option>
+    <option value="all" {{ 'selected' if f_status == 'all' }}>All</option>
+    {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f_status == s }}>{{ s }} ({{ counts.get(s, 0) }})</option>{% endfor %}
+  </select>
+</form>
+
+<table class="mi-table">
+  <thead><tr><th>S.No</th><th>Doctor</th><th>Country</th><th>Where</th><th>What they said</th><th>Reported</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for r in items %}
+  <tr class="mi-row" onclick="miOpen({{ r.id }})">
+    <td>{{ loop.index }}</td>
+    <td><div class="mi-name">{{ r.name or '—' }}</div><div class="mi-sub">{{ r.mobile }}</div></td>
+    <td>{{ r.country_label }}</td>
+    <td>{{ r.stage_title or r.section or '—' }}</td>
+    <td>{{ r.message[:120] }}{% if r.message|length > 120 %}…{% endif %}</td>
+    <td>{{ (r.created_at + td_ist).strftime('%d %b, %I:%M %p') if r.created_at else '' }}</td>
+    <td><span class="chip" style="background:{{ sc.get(r.status, ['#f3f4f6','#374151'])[0] }};color:{{ sc.get(r.status, ['#f3f4f6','#374151'])[1] }};">{{ r.status }}</span></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" style="text-align:center;color:var(--gray-500);padding:1.5rem;">No reports here.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<div class="mi-drawer-bg" id="miBg" onclick="miClose()"></div>
+{% for r in items %}
+<div class="mi-drawer" id="mi{{ r.id }}">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <h2>{{ r.name or 'Doctor' }}</h2>
+    <button class="mi-btn mi-btn-ghost" onclick="miClose()">Close</button>
+  </div>
+  <div class="mi-kv">
+    <div>Mobile</div><div>{{ r.mobile or '—' }}</div>
+    <div>Country</div><div>{{ r.country_label }}</div>
+    <div>Step / section</div><div>{{ r.stage_title or r.section or '—' }}</div>
+    <div>Report</div><div style="white-space:pre-wrap;">{{ r.message }}</div>
+    <div>Reported</div><div>{{ (r.created_at + td_ist).strftime('%d %b %Y, %I:%M %p') if r.created_at else '' }}</div>
+  </div>
+  {% if can_edit %}
+  <form method="POST" action="{{ url_for('pg_pathway_report_update', rep_id=r.id) }}" class="mi-box">
+    <input type="hidden" name="back_status" value="{{ f_status }}">
+    <label>Status</label>
+    <select name="status">{% for s in statuses %}<option {{ 'selected' if r.status == s }}>{{ s }}</option>{% endfor %}</select>
+    <label>Note (what you checked / changed)</label>
+    <textarea name="note" rows="3"></textarea>
+    <div style="margin-top:0.8rem;"><button class="mi-btn mi-btn-primary">Save</button></div>
+  </form>
+  {% endif %}
+  {% if r.notes_list %}
+  <div class="mi-box"><b style="font-size:0.85rem;">History</b>
+    {% for n in r.notes_list|reverse %}
+    <div class="mi-hist"><span class="chip" style="background:#f3f4f6;">{{ n.status }}</span> {{ n.note }}<div class="who">{{ n.by }} · {{ n.at }}</div></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+
+<script>
+  function miOpen(id){ document.querySelectorAll('.mi-drawer.open').forEach(function(d){d.classList.remove('open')});
+    var d=document.getElementById('mi'+id); if(d){ d.classList.add('open'); document.getElementById('miBg').classList.add('open'); } }
+  function miClose(){ document.querySelectorAll('.mi-drawer.open').forEach(function(d){d.classList.remove('open')});
+    document.getElementById('miBg').classList.remove('open'); }
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape') miClose(); });
+  {% if open_id %}miOpen({{ open_id|int }});{% endif %}
+</script>
+{% endblock %}

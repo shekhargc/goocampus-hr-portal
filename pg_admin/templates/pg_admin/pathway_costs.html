@@ -1,0 +1,123 @@
+{% extends "pg_admin/pg_admin_base.html" %}
+{% block title %}Pathway Costs{% endblock %}
+
+{% block section_extra_css %}{% include "pg_admin/_mi_css.html" %}
+<style>
+  .pc-tabs { display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:1rem; }
+  .pc-tabs a { padding:0.4rem 0.85rem; border-radius:1rem; border:1px solid var(--gray-300); text-decoration:none; color:var(--navy); font-size:0.85rem; background:#fff; }
+  .pc-tabs a.cur { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .pc-route { background:#fff; border:1px solid var(--gray-200); border-radius:0.7rem; padding:1rem 1.1rem; margin-bottom:1.3rem; }
+  .pc-route h2 { font-size:1.1rem; color:var(--navy); margin:0; }
+  .pc-total { display:flex; gap:1.4rem; flex-wrap:wrap; margin:0.7rem 0; }
+  .pc-total div { background:#f8fafc; border:1px solid var(--gray-200); border-radius:0.5rem; padding:0.55rem 0.8rem; }
+  .pc-total b { display:block; font-size:1.05rem; color:var(--navy); }
+  .pc-total span { font-size:0.74rem; color:var(--gray-500); text-transform:uppercase; }
+  .pc-cats { font-size:0.82rem; color:var(--gray-600); margin:0.3rem 0 0.8rem; }
+  .k-off { background:#dcfce7; color:#166534; } .k-est { background:#fef9c3; color:#854d0e; }
+  .muted { color:var(--gray-500); font-size:0.78rem; }
+  tr.off td { opacity:0.5; }
+</style>
+{% endblock %}
+
+{% block section_content %}
+<div class="mi-header">
+  <h1>Pathway Costs</h1>
+  <p>Every cost a doctor typically pays on each pathway, from India to licence and job. <b>Official fees</b> come from the regulator or exam body; <b>industry estimates</b> are typical market prices (prep courses, attestation, translation, travel…). Doctors see only the <b>overall figure</b>, never this list. Ticked “In total” items make up that figure. GooCampus service prices are not here yet; they come later.</p>
+</div>
+
+{% with msgs = get_flashed_messages(with_categories=true) %}
+  {% for cat, m in msgs %}
+  <div style="padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:0.88rem;background:{{ '#DCFCE7' if cat == 'success' else '#FEE2E2' }};color:{{ '#166534' if cat == 'success' else '#991B1B' }};">{{ m }}</div>
+  {% endfor %}
+{% endwith %}
+
+<div class="pc-tabs">
+  {% for c in countries %}<a href="{{ url_for('pg_pathway_costs', country=c) }}" class="{{ 'cur' if c == country }}">{{ labels.get(c, c) }}</a>{% endfor %}
+  {% if not countries %}<span class="muted">No costs loaded yet. They are imported from the research files.</span>{% endif %}
+</div>
+
+{% for r in routes %}
+<div class="pc-route">
+  <h2>{{ labels.get(country, country) }} · {{ r.label }}</h2>
+  <div class="pc-total">
+    <div><span>Doctor sees</span><b>{{ r.doctor_view }}</b></div>
+    <div><span>Exact sum of ticked items</span><b>₹{{ '{:,}'.format(r.totals.inr_min) }} – ₹{{ '{:,}'.format(r.totals.inr_max) }}</b></div>
+    <div><span>Items</span><b>{{ r.totals['items'] }}{% if r.totals.unpriced %} <small class="muted">({{ r.totals.unpriced }} without a price)</small>{% endif %}</b></div>
+    <div><span>Checked on</span><b>{{ r.verified_on or '—' }}</b></div>
+  </div>
+  {% if r.by_cat %}<div class="pc-cats">{% for k, v in r.by_cat.items() %}<b>{{ k }}</b> ₹{{ '{:,.0f}'.format(v[0]) }}–{{ '{:,.0f}'.format(v[1]) }}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+  {% if r.total_note %}<div class="muted" style="margin-bottom:0.6rem;">{{ r.total_note }}</div>{% endif %}
+  {% if r.excludes %}<div class="muted" style="margin-bottom:0.6rem;">Not included: {{ r.excludes|join('; ') }}</div>{% endif %}
+  <table class="mi-table">
+    <thead><tr><th>S.No</th><th>Item</th><th>Type</th><th>Amount</th><th>In ₹</th><th>Needed</th><th>Paid by</th><th>In total</th></tr></thead>
+    <tbody>
+    {% for it in r['items'] %}
+    <tr class="mi-row {{ 'off' if not it.is_active }}" onclick="miOpen({{ it.id }})">
+      <td>{{ loop.index }}</td>
+      <td><div class="mi-name">{{ it.label }}</div><div class="mi-sub">{{ it.cat_label }}{% if it.admin_edited %} · edited by {{ it.updated_by }}{% endif %}</div></td>
+      <td><span class="chip {{ 'k-off' if it.kind == 'official' else 'k-est' }}">{{ kinds.get(it.kind, it.kind) }}</span></td>
+      <td>{% if it.amount_min is not none %}{{ it.currency }} {{ '{:,.0f}'.format(it.amount_min) }}{% if it.amount_max is not none and it.amount_max != it.amount_min %}–{{ '{:,.0f}'.format(it.amount_max) }}{% endif %}{% else %}<span class="muted">not published</span>{% endif %}</td>
+      <td>{% if it.inr_min is not none %}₹{{ '{:,.0f}'.format(it.inr_min) }}{% if it.inr_max is not none and it.inr_max != it.inr_min %}–{{ '{:,.0f}'.format(it.inr_max) }}{% endif %}{% else %}—{% endif %}</td>
+      <td>{{ {'true':'Yes','conditional':'Sometimes','false':'Optional'}.get(it.required, it.required) }}</td>
+      <td>{{ it.payer|capitalize }}</td>
+      <td>{{ '✓' if it.in_total else '' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+
+<div class="pc-route">
+  <h2>Disclaimer shown on every pathway screen</h2>
+  <form method="POST" action="{{ url_for('pg_pathway_disclaimer_save') }}" class="mi-box" style="border:none;padding:0;">
+    <input type="hidden" name="country" value="{{ country }}">
+    <textarea name="disclaimer" rows="4">{{ disclaimer_text }}</textarea>
+    <div class="muted">Leave empty and save to go back to the standard text.</div>
+    <div style="margin-top:0.6rem;"><button class="mi-btn mi-btn-primary">Save disclaimer</button></div>
+  </form>
+</div>
+
+<div class="mi-drawer-bg" id="miBg" onclick="miClose()"></div>
+{% for r in routes %}{% for it in r['items'] %}
+<div class="mi-drawer" id="mi{{ it.id }}">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <h2>{{ it.label }}</h2>
+    <button class="mi-btn mi-btn-ghost" onclick="miClose()">Close</button>
+  </div>
+  <div class="mi-sub">{{ labels.get(country, country) }} · {{ r.label }}</div>
+  <form method="POST" action="{{ url_for('pg_pathway_cost_item_save') }}" class="mi-box">
+    <input type="hidden" name="id" value="{{ it.id }}">
+    <label>Item</label><input name="label" value="{{ it.label }}">
+    <label>Category</label>
+    <select name="category">{% for k, v in categories %}<option value="{{ k }}" {{ 'selected' if it.category == k }}>{{ v }}</option>{% endfor %}</select>
+    <label>Type</label>
+    <select name="kind">{% for k, v in kinds.items() %}<option value="{{ k }}" {{ 'selected' if it.kind == k }}>{{ v }}</option>{% endfor %}</select>
+    <div style="display:grid;grid-template-columns:1fr 1fr 90px;gap:0.5rem;">
+      <div><label>From</label><input name="amount_min" value="{{ '%g'|format(it.amount_min) if it.amount_min is not none else '' }}"></div>
+      <div><label>To</label><input name="amount_max" value="{{ '%g'|format(it.amount_max) if it.amount_max is not none else '' }}"></div>
+      <div><label>Currency</label><input name="currency" value="{{ it.currency }}"></div>
+    </div>
+    <div class="muted">₹ is worked out with the exchange rate saved for this route ({% for k, v in r.fx.get('rates_to_inr', {}).items() %}{{ k }} {{ v }}{{ ', ' if not loop.last }}{% endfor %}{% if r.fx.get('date') %}, {{ r.fx.get('date') }}{% endif %}).</div>
+    <label>Needed</label>
+    <select name="required">{% for k, v in [('true','Yes, everyone'),('conditional','Sometimes'),('false','Optional')] %}<option value="{{ k }}" {{ 'selected' if it.required == k }}>{{ v }}</option>{% endfor %}</select>
+    <label>Paid by</label>
+    <select name="payer">{% for p in payers %}<option value="{{ p }}" {{ 'selected' if it.payer == p }}>{{ p|capitalize }}</option>{% endfor %}</select>
+    <label><input type="checkbox" name="in_total" value="1" {{ 'checked' if it.in_total }} style="width:auto;"> Count in the overall figure the doctor sees</label>
+    <label><input type="checkbox" name="is_active" value="1" {{ 'checked' if it.is_active }} style="width:auto;"> Active</label>
+    <label>Note</label><textarea name="note" rows="3">{{ it.note }}</textarea>
+    <label>Source</label><textarea name="source" rows="3">{{ it.source }}</textarea>
+    {% if it.src_url %}<div class="muted"><a href="{{ it.src_url }}" target="_blank" rel="noopener">Open source ↗</a></div>{% endif %}
+    <div style="margin-top:0.8rem;"><button class="mi-btn mi-btn-primary">Save</button></div>
+  </form>
+</div>
+{% endfor %}{% endfor %}
+
+<script>
+  function miOpen(id){ document.querySelectorAll('.mi-drawer.open').forEach(function(d){d.classList.remove('open')});
+    var d=document.getElementById('mi'+id); if(d){ d.classList.add('open'); document.getElementById('miBg').classList.add('open'); } }
+  function miClose(){ document.querySelectorAll('.mi-drawer.open').forEach(function(d){d.classList.remove('open')});
+    document.getElementById('miBg').classList.remove('open'); }
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape') miClose(); });
+</script>
+{% endblock %}
