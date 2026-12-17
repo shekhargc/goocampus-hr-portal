@@ -630,6 +630,30 @@ def admin_conferences():
         conn.close()
 
 
+def admin_conferences_bulk():
+    """POST /admin/pg/conferences/bulk {ids[], action: show|hide} → show/hide many events at once (founder 2026-12-17)."""
+    from flask import redirect, url_for, flash
+    from pg_admin.ebooks import _admin
+    a = _admin()
+    if not a:
+        flash('Admin access required', 'error'); return redirect(url_for('dashboard'))
+    ids = [int(x) for x in request.form.getlist('ids') if str(x).isdigit()]
+    act = request.form.get('action')
+    if not ids or act not in ('show', 'hide'):
+        flash('Tick at least one event, then choose Show or Hide.', 'error')
+        return redirect(url_for('pg_conferences_admin'))
+    conn = get_db()
+    try:
+        ensure(conn)
+        n = len(conn.execute("UPDATE pg_conferences SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ANY(?) "
+                             "AND is_active IS DISTINCT FROM ? RETURNING id", (act == 'show', ids, act == 'show')).fetchall())
+        conn.commit()
+        flash(f"{n} event{'s' if n != 1 else ''} {'now shown to doctors' if act == 'show' else 'hidden'}.", 'success')
+    finally:
+        conn.close()
+    return redirect(url_for('pg_conferences_admin'))
+
+
 def api_conferences_import():
     """POST /api/pg/career/conferences/import (X-News-Key) {conferences:[{title, country, city, venue, start_date,
     end_date, speciality, organiser, url, mode, description}]} → researched events land HIDDEN (is_active false) so the
@@ -684,3 +708,5 @@ def register(app):
                      methods=['POST'])
     app.add_url_rule('/admin/pg/conferences', 'pg_conferences_admin', login_required(admin_conferences),
                      methods=['GET', 'POST'])
+    app.add_url_rule('/admin/pg/conferences/bulk', 'pg_conferences_bulk', login_required(admin_conferences_bulk),
+                     methods=['POST'])
