@@ -399,6 +399,28 @@ def _academic(conn, user_id):
         return {}
 
 
+def _education(conn, user_id):
+    """MBBS college/year + PG degree/speciality/institution as they stand in Portfolio → Education (filled from the
+    planner, or typed by the doctor) — returned so "Change my answers" can prefill them (website, 2026-12-17)."""
+    out = {'mbbs_college': '', 'mbbs_year': None, 'pg_degree': '', 'pg_speciality': '', 'pg_institution': ''}
+    try:
+        for r in conn.execute("SELECT data FROM pg_portfolio WHERE user_id = ? AND section = 'education' AND deleted_at IS NULL "
+                              "ORDER BY sort_order, id", (user_id,)).fetchall():
+            d = r['data'] if isinstance(r['data'], dict) else json.loads(r['data'] or '{}')
+            d = d if isinstance(d, dict) else {}
+            deg = str(d.get('degree') or '').strip()
+            if deg.upper() == 'MBBS' and not out['mbbs_college']:
+                out['mbbs_college'] = d.get('institution') or ''
+                y = str(d.get('to') or '')[:4]
+                out['mbbs_year'] = int(y) if y.isdigit() else None
+            elif deg and deg.upper() != 'MBBS' and not out['pg_degree']:
+                out.update(pg_degree=deg, pg_speciality=d.get('speciality') or '', pg_institution=d.get('institution') or '')
+    except Exception:
+        try: conn.rollback()
+        except Exception: pass
+    return out
+
+
 def _documents_needed(conn, user_id, stages, have=None, declared=None):
     """One de-duplicated checklist of real documents for this doctor's route, ticked from My Documents."""
     labels = _doc_labels()
@@ -495,6 +517,7 @@ def plan(conn, user_id, country):
     if prof is not None:
         prof.update(acad)
         prof['docs_ready'] = declared
+        prof['education'] = _education(conn, user_id)
     if prof:
         for k in ('target_date', 'updated_at', 'onboarded_at'):
             if prof.get(k):
