@@ -55,7 +55,7 @@
     </div>
     {% for c in rows %}
     {% set past = (c.end_date or c.start_date) and (c.end_date or c.start_date) < today %}
-    {% set expected = (c.description or '').startswith('EXPECTED') %}
+    {% set expected = (c.description or '').startswith('EXPECTED') or (c.description or '').startswith('Dates to be confirmed') %}
     <div style="display:flex;gap:0.55rem;align-items:flex-start;border-top:1px solid var(--gray-100);padding:0.45rem 0;">
       <input type="checkbox" name="ids" value="{{ c.id }}" form="cf-bulk" class="cf-pick" style="margin-top:0.25rem;width:17px;height:17px;"
              data-hidden="{{ 0 if c.is_active else 1 }}" data-confirmed="{{ 0 if expected or not c.start_date else 1 }}">
