@@ -56,7 +56,7 @@ def ensure(conn):
         id SERIAL PRIMARY KEY, country TEXT NOT NULL, route TEXT NOT NULL, key TEXT NOT NULL, label TEXT DEFAULT '',
         category TEXT DEFAULT 'other', kind TEXT DEFAULT 'official', amount_min NUMERIC(14,2), amount_max NUMERIC(14,2),
         currency TEXT DEFAULT 'INR', inr_min NUMERIC(14,0), inr_max NUMERIC(14,0), required TEXT DEFAULT 'true',
-        payer TEXT DEFAULT 'doctor', in_total BOOLEAN DEFAULT TRUE, source TEXT DEFAULT '', note TEXT DEFAULT '',
+        payer TEXT DEFAULT 'doctor', in_min BOOLEAN DEFAULT TRUE, in_max BOOLEAN DEFAULT TRUE, source TEXT DEFAULT '', note TEXT DEFAULT '',
         sort_order INTEGER DEFAULT 0, is_active BOOLEAN DEFAULT TRUE, admin_edited BOOLEAN DEFAULT FALSE,
         updated_by TEXT DEFAULT '', updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (country, route, key))''')
     conn.execute('''CREATE TABLE IF NOT EXISTS pg_pathway_reports (
@@ -105,10 +105,11 @@ def _req(v):
     return 'true' if s in ('true', '1', 'yes') else 'conditional' if s == 'conditional' else 'false'
 
 
-def _default_in_total(required, payer):
-    """Counted in the doctor's overall figure: what they must pay themselves (a conditional item is counted only when
-    the team ticks it — e.g. a typical prep course)."""
-    return required == 'true' and payer != 'employer'
+def _default_counts(required, payer):
+    """(in the lower figure, in the upper figure). Lower = what every doctor must pay themselves; upper adds the
+    'sometimes needed' items and those whose payer varies. Employer-paid items count in neither."""
+    return (required == 'true' and payer == 'doctor',
+            required in ('true', 'conditional') and payer != 'employer')
 
 
 def _inr(amount, cur, fx):
@@ -138,14 +139,16 @@ def route_totals(conn, country, route):
     lo = hi = 0
     cats, missing = [], 0
     for r in rows:
-        if not r['in_total']:
+        if not (r['in_min'] or r['in_max']):
             continue
-        a, b = r['inr_min'], r['inr_max'] if r['inr_max'] is not None else r['inr_min']
+        a, b = r['inr_min'], r['inr_max']
         if a is None and b is None:
             missing += 1
             continue
-        lo += float(a if a is not None else b)
-        hi += float(b if b is not None else a)
+        if r['in_min']:
+            lo += float(a if a is not None else b)
+        if r['in_max']:
+            hi += float(b if b is not None else a)
         if r['category'] not in cats:
             cats.append(r['category'])
     return {'inr_min': round(lo), 'inr_max': round(hi), 'categories': cats, 'unpriced': missing, 'items': len(rows)}
@@ -251,19 +254,22 @@ def api_costs_import():
                 imax = _num(it.get('inr_max'))
                 imin = imin if imin is not None else _inr(amin, cur, fx)
                 imax = imax if imax is not None else _inr(amax, cur, fx)
-                intot = bool(it['in_total']) if 'in_total' in it else _default_in_total(req, payer)
+                dmin, dmax = _default_counts(req, payer)
+                cmin = bool(it['in_min']) if 'in_min' in it else dmin
+                cmax = bool(it['in_max']) if 'in_max' in it else (bool(it['in_total']) if 'in_total' in it else dmax)
                 conn.execute(
                     "INSERT INTO pg_pathway_cost_items (country, route, key, label, category, kind, amount_min, amount_max, "
-                    "currency, inr_min, inr_max, required, payer, in_total, source, note, sort_order, updated_by) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'import') ON CONFLICT (country, route, key) DO UPDATE SET "
+                    "currency, inr_min, inr_max, required, payer, in_min, in_max, source, note, sort_order, updated_by) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'import') ON CONFLICT (country, route, key) DO UPDATE SET "
                     "label = EXCLUDED.label, category = EXCLUDED.category, kind = EXCLUDED.kind, "
                     "amount_min = EXCLUDED.amount_min, amount_max = EXCLUDED.amount_max, currency = EXCLUDED.currency, "
                     "inr_min = EXCLUDED.inr_min, inr_max = EXCLUDED.inr_max, required = EXCLUDED.required, "
-                    "payer = EXCLUDED.payer, in_total = EXCLUDED.in_total, source = EXCLUDED.source, note = EXCLUDED.note, "
+                    "payer = EXCLUDED.payer, in_min = EXCLUDED.in_min, in_max = EXCLUDED.in_max, source = EXCLUDED.source, "
+                    "note = EXCLUDED.note, "
                     "sort_order = EXCLUDED.sort_order, is_active = TRUE, updated_by = 'import', "
                     "updated_at = CURRENT_TIMESTAMP WHERE NOT pg_pathway_cost_items.admin_edited",
                     (country, route, key, _s(it.get('label'), 200), cat, kind, amin, amax, cur, imin, imax, req, payer,
-                     intot, str(it.get('source') or '')[:1500], str(it.get('note') or '')[:1000], i + 1))
+                     cmin, cmax, str(it.get('source') or '')[:1500], str(it.get('note') or '')[:1000], i + 1))
             t = route_totals(conn, country, route)
             out[route] = {'items': t['items'], 'portal_total': [t['inr_min'], t['inr_max']],
                           'file_total': [rd.get('total_inr_min'), rd.get('total_inr_max')], 'unpriced': t['unpriced']}
@@ -455,10 +461,13 @@ def admin_costs():
                 it['src_url'] = (re.search(r'https?://\S+', it['source'] or '') or [None])[0]
             cats = {}
             for it in items:
-                if it['in_total'] and it['is_active'] and (it['inr_min'] is not None or it['inr_max'] is not None):
+                if it['is_active'] and (it['inr_min'] is not None or it['inr_max'] is not None):
                     c = cats.setdefault(it['cat_label'], [0, 0])
-                    c[0] += float(it['inr_min'] if it['inr_min'] is not None else it['inr_max'])
-                    c[1] += float(it['inr_max'] if it['inr_max'] is not None else it['inr_min'])
+                    if it['in_min']:
+                        c[0] += float(it['inr_min'] if it['inr_min'] is not None else it['inr_max'])
+                    if it['in_max']:
+                        c[1] += float(it['inr_max'] if it['inr_max'] is not None else it['inr_min'])
+            cats = {k: v for k, v in cats.items() if v[0] or v[1]}
             routes.append({'route': m['route'], 'label': m['label'] or m['route'], 'verified_on': m['verified_on'],
                            'total_note': m['total_note'], 'excludes': _jl(m['excludes']), 'fx': _jd(m['fx']),
                            'items': items, 'totals': route_totals(conn, country, m['route']), 'by_cat': cats,
@@ -496,13 +505,14 @@ def admin_cost_item_save():
             amax = amin
         cur = _s(f.get('currency'), 5).upper() or it['currency']
         conn.execute("UPDATE pg_pathway_cost_items SET label = ?, category = ?, kind = ?, amount_min = ?, amount_max = ?, "
-                     "currency = ?, inr_min = ?, inr_max = ?, required = ?, payer = ?, in_total = ?, note = ?, source = ?, "
+                     "currency = ?, inr_min = ?, inr_max = ?, required = ?, payer = ?, in_min = ?, in_max = ?, note = ?, source = ?, "
                      "is_active = ?, admin_edited = TRUE, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                      (_s(f.get('label'), 200) or it['label'],
                       f.get('category') if f.get('category') in CAT_LABEL else it['category'],
                       f.get('kind') if f.get('kind') in KINDS else it['kind'], amin, amax, cur,
                       _inr(amin, cur, fx), _inr(amax, cur, fx), _req(f.get('required') or it['required']),
-                      f.get('payer') if f.get('payer') in PAYERS else it['payer'], f.get('in_total') == '1',
+                      f.get('payer') if f.get('payer') in PAYERS else it['payer'], f.get('in_min') == '1',
+                      f.get('in_max') == '1',
                       str(f.get('note') or '')[:1000], str(f.get('source') or it['source'] or '')[:1500],
                       f.get('is_active') == '1', a.get('name') or 'admin', it['id']))
         conn.commit()
