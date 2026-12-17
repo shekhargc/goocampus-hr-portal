@@ -438,6 +438,14 @@ def _team(action='view'):
     return _require(action)
 
 
+def _route_label(country, code):
+    """'dha_gp' → 'DHA · General practitioner (MBBS)'; 'kp' → Germany's route name."""
+    from pg_admin.pathway_planner import REG_SHORT, ROUTE_INFO, ROUTES
+    reg, _, rt = code.partition('_') if '_' in code and code.split('_', 1)[0] in REG_SHORT else ('', '', code)
+    name = (ROUTE_INFO.get(country, {}).get(rt) or (ROUTES.get(rt, rt), ''))[0]
+    return f"{REG_SHORT[reg]} · {name}" if reg else name
+
+
 def admin_costs():
     a = _admin_user()
     if not a:
@@ -468,7 +476,8 @@ def admin_costs():
                     if it['in_max']:
                         c[1] += float(it['inr_max'] if it['inr_max'] is not None else it['inr_min'])
             cats = {k: v for k, v in cats.items() if v[0] or v[1]}
-            routes.append({'route': m['route'], 'label': m['label'] or m['route'], 'verified_on': m['verified_on'],
+            routes.append({'route': m['route'], 'label': m['label'] or _route_label(country, m['route']),
+                           'verified_on': m['verified_on'],
                            'total_note': m['total_note'], 'excludes': _jl(m['excludes']), 'fx': _jd(m['fx']),
                            'items': items, 'totals': route_totals(conn, country, m['route']), 'by_cat': cats,
                            'doctor_view': None})
