@@ -19,7 +19,11 @@ from db import get_db
 logger = logging.getLogger(__name__)
 
 ROUTES = {'gp': 'General practitioner (MBBS)', 'specialist': 'Specialist (Indian MD / MS / DNB)',
-          'residency': 'Residency training in the country'}
+          'residency': 'Residency training in the country',
+          # Germany (Level 2, 2026-12-17): two ways to the Approbation
+          'kp': 'Knowledge exam (Kenntnisprüfung)', 'review': 'Document review (Gleichwertigkeitsprüfung)'}
+# the route a doctor starts on before choosing (USA has only residency; Germany's default since 1 Nov 2026 is the KP)
+DEFAULT_ROUTE = {'usmle': 'residency', 'germany': 'kp', 'canada': 'residency'}
 STATUSES = ('todo', 'doing', 'done', 'na')
 DEFAULT_PHASES = [('uae', 1, 'Decide & prepare'), ('uae', 2, 'Verify & get licensed'),
                   ('uae', 3, 'Job & employer'), ('uae', 4, 'Visa & arrival')]
@@ -37,7 +41,12 @@ TARGETS = {'uae': [('dubai', 'Dubai', 'dha'), ('abu_dhabi', 'Abu Dhabi (incl. Al
                    ('undecided', 'Not sure yet', '')],
            # founder 2026-12-08: Saudi + Australia license nationally — one target, chosen automatically
            'saudi': [('ksa', 'Saudi Arabia', 'scfhs')],
-           'australia': [('australia', 'Australia', 'amc')]}
+           'australia': [('australia', 'Australia', 'amc')],
+           # Level 2 (2026-12-17) — research files ~/goocampus-intl-backups/level2_2026-12-17/<country>/
+           'qatar': [('qatar', 'Qatar', 'dhp')],
+           'usmle': [('usa', 'United States', 'ecfmg')],
+           'canada': [('ontario', 'Ontario', 'cpso'), ('bc', 'British Columbia', 'cpsbc'), ('alberta', 'Alberta', 'cpsa'), ('nova_scotia', 'Nova Scotia', 'cpsns'), ('saskatchewan', 'Saskatchewan', 'cpss'), ('undecided', 'Not sure yet', '')],
+           'germany': [('nrw', 'North Rhine-Westphalia (NRW)', 'nrw'), ('bavaria', 'Bavaria', 'by'), ('baden_wuerttemberg', 'Baden-Württemberg', 'bw'), ('lower_saxony', 'Lower Saxony (Niedersachsen)', 'ni'), ('hesse', 'Hesse (Hessen)', 'he'), ('hamburg', 'Hamburg', 'hh'), ('berlin', 'Berlin', 'be'), ('brandenburg', 'Brandenburg', 'bund'), ('bremen', 'Bremen', 'bund'), ('mecklenburg_vorpommern', 'Mecklenburg-Vorpommern', 'bund'), ('rheinland_pfalz', 'Rheinland-Pfalz', 'bund'), ('saarland', 'Saarland', 'bund'), ('sachsen', 'Sachsen', 'bund'), ('sachsen_anhalt', 'Sachsen-Anhalt', 'bund'), ('schleswig_holstein', 'Schleswig-Holstein', 'bund'), ('thueringen', 'Thüringen', 'bund'), ('undecided', 'Not sure yet', '')]}
 # per-country route names + one-line "who is this for" (website "Ways in" cards); routes without stages are hidden
 ROUTE_INFO = {
     'uae': {'gp': ('General practitioner (MBBS)', 'MBBS + internship, then at least 2 years of clinical experience after internship.'),
@@ -48,10 +57,21 @@ ROUTE_INFO = {
               'specialist': ('Specialist (Indian MD / MS / DNB)', 'SCFHS classifies your PG degree: usually as Registrar, after 2 years of experience after PG and a written assessment.')},
     'australia': {'gp': ('Standard pathway (MBBS)', 'Pass the AMC MCQ, then the AMC clinical exam or workplace-based assessment, then 12 months of supervised practice.'),
                   'specialist': ('Specialist pathway (MD / MS / DNB)', 'Your specialist college compares your PG training with Australian standards; then 3–24 months of supervised practice.')},
+    # Level 2 (2026-12-17), official sources — ~/goocampus-intl-backups/level2_2026-12-17/
+    'qatar': {'gp': ('General practitioner (MBBS)', 'MBBS + internship and clinical experience, then the DHP licensing exam (Prometric) and DataFlow verification.'),
+              'specialist': ('Specialist (Indian MD / MS / DNB / DM / MCh)', 'DHP places your PG degree in a category: DM / MCh usually without an exam after 2 years; MD / MS / DNB after 3 years plus the DHP specialty exam.'),
+              'residency': ('Residency at Hamad Medical Corporation', 'Only for doctors who already hold a Qatar residence permit (e.g. family sponsorship).')},
+    'usmle': {'residency': ('Residency through the Match', 'Pass USMLE Step 1, Step 2 CK and OET, get ECFMG certified, apply through ERAS and match into a first-year US residency (J-1 or H-1B visa).')},
+    'canada': {'residency': ('Residency through CaRMS', 'MBBS doctors and FMGs: MCCQE Part I (and NAC where required), then the CaRMS match. You need Canadian PR or citizenship first.'),
+               'gp': ('Practice-ready assessment (experienced family doctors)', 'For doctors with family-medicine training and independent practice: a provincial programme assesses you on the job. Not for MBBS-only doctors.'),
+               'specialist': ('Specialist (Indian MD / MS / DNB)', 'Royal College Practice Eligibility Route: assessment of your training and practice, then the Royal College exam and a provincial licence.')},
+    'germany': {'kp': ('Knowledge exam (Kenntnisprüfung)', 'The standard way since 1 Nov 2026: German to C1 (medical), then the oral-practical knowledge exam and the Approbation.'),
+                'review': ('Document review (Gleichwertigkeitsprüfung)', 'You ask in writing (within 4 weeks of applying) for your training to be compared on paper; if gaps are found you still sit the knowledge exam.')},
 }
 # currency the country's fees are in; USD fees are converted only where the currency is officially pegged
-COUNTRY_CURRENCY = {'uae': 'AED', 'saudi': 'SAR', 'australia': 'AUD'}
-USD_PEG = {'AED': 3.6725, 'SAR': 3.75}
+COUNTRY_CURRENCY = {'uae': 'AED', 'saudi': 'SAR', 'australia': 'AUD', 'qatar': 'QAR', 'usmle': 'USD', 'canada': 'CAD',
+                    'germany': 'EUR'}
+USD_PEG = {'AED': 3.6725, 'SAR': 3.75, 'QAR': 3.64}
 # where the MBBS was done (founder 2026-11-19): 'india' | 'abroad' (FMG). Details (dates, gaps) go to the profile's
 # academic section later; the starting point only asks these.
 ACADEMIC_COLS = (('mbbs_from', "TEXT DEFAULT ''"), ('mbbs_country', "TEXT DEFAULT ''"),
@@ -63,8 +83,15 @@ TIMELINES = [('6m', 'Within 6 months', 6), ('1y', 'In about 1 year', 12), ('18m'
 REQ_EXP_YEARS = {'gp': 2, 'specialist': 3, 'residency': 0}
 COUNTRY_REQ_EXP = {'uae': REQ_EXP_YEARS,
                    'saudi': {'gp': 1, 'specialist': 2},       # SCFHS: GP 12 months' experience; Registrar 2 yrs post-PG
-                   'australia': {'gp': 0, 'specialist': 0}}   # AMC / college pathways: no fixed experience before applying
-REG_SHORT = {'dha': 'DHA', 'doh': 'DoH', 'sha': 'SHA', 'mohap': 'MOHAP', 'scfhs': 'SCFHS', 'amc': 'AMC', 'ahpra': 'Ahpra'}
+                   'australia': {'gp': 0, 'specialist': 0},   # AMC / college pathways: no fixed experience before applying
+                   'qatar': {'gp': 5, 'specialist': 3, 'residency': 0},   # DHP (Level 2 research 2026-12-17)
+                   'usmle': {'residency': 0},
+                   'canada': {'residency': 0, 'gp': 2, 'specialist': 0},
+                   'germany': {'kp': 0, 'review': 0}}
+REG_SHORT = {'dha': 'DHA', 'doh': 'DoH', 'sha': 'SHA', 'mohap': 'MOHAP', 'scfhs': 'SCFHS', 'amc': 'AMC', 'ahpra': 'Ahpra',
+             'dhp': 'DHP', 'ecfmg': 'ECFMG', 'cpso': 'CPSO', 'cpsbc': 'CPSBC', 'cpsa': 'CPSA', 'cpsns': 'CPSNS',
+             'cpss': 'CPSS', 'nrw': 'Bezirksregierung Münster', 'by': 'Regierung von Oberbayern', 'bw': 'RP Stuttgart',
+             'ni': 'NiZzA', 'he': 'HLfGP', 'hh': 'LPA Hamburg', 'be': 'LAGeSo', 'bund': 'your Land authority'}
 MULTI_DOCS = ('experience', 'other', 'english_test', 'licence_exam')   # documents a doctor may have several of
 USD_TO_AED = 3.6725          # UAE dirham's official peg to the US dollar (for the approximate total only)
 _READY = {'done': False}
@@ -150,10 +177,15 @@ def _doctor_gated(conn):
     return u, None
 
 
-def suggested_route(prof):
-    if not prof:
-        return 'gp'
-    return 'specialist' if prof.get('has_pg') else 'gp'
+def suggested_route(prof, country=''):
+    """Route before the doctor picks one: PG holders → specialist where the country has it; else the country default."""
+    allowed = set(ROUTE_INFO.get(country, {})) or {'gp', 'specialist'}
+    if prof and prof.get('has_pg') and 'specialist' in allowed:
+        return 'specialist'
+    d = DEFAULT_ROUTE.get(country)
+    if d:
+        return d
+    return 'gp' if 'gp' in allowed else sorted(allowed)[0]
 
 
 def phases(conn, country):
@@ -386,7 +418,7 @@ def _documents_needed(conn, user_id, stages, have=None, declared=None):
 def plan(conn, user_id, country):
     prof = conn.execute("SELECT * FROM pg_pathway_profile WHERE user_id = ? AND country = ?", (user_id, country)).fetchone()
     prof = dict(prof) if prof else None
-    route = (prof or {}).get('route') or suggested_route(prof)
+    route = (prof or {}).get('route') or suggested_route(prof, country)
     tgt = _target(country, (prof or {}).get('target_area') or '')
     single = len(TARGETS.get(country, [])) == 1
     if not tgt and single:                      # one national regulator (Saudi, Australia): nothing to pick
