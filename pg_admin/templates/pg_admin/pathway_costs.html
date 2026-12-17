@@ -22,7 +22,7 @@
 {% block section_content %}
 <div class="mi-header">
   <h1>Pathway Costs</h1>
-  <p>Every cost a doctor typically pays on each pathway, from India to licence and job. <b>Official fees</b> come from the regulator or exam body; <b>industry estimates</b> are typical market prices (prep courses, attestation, translation, travel…). Doctors see only the <b>overall figure</b>, never this list. Ticked “In total” items make up that figure. GooCampus service prices are not here yet; they come later.</p>
+  <p>Every cost a doctor typically pays on each pathway, from India to licence and job. <b>Official fees</b> come from the regulator or exam body; <b>industry estimates</b> are typical market prices (prep courses, attestation, translation, travel…). Doctors see only the <b>overall figure</b>, never this list. The lower figure counts what every doctor must pay; the upper figure adds the “sometimes needed” items. GooCampus service prices are not here yet; they come later.</p>
 </div>
 
 {% with msgs = get_flashed_messages(with_categories=true) %}
@@ -41,7 +41,7 @@
   <h2>{{ labels.get(country, country) }} · {{ r.label }}</h2>
   <div class="pc-total">
     <div><span>Doctor sees</span><b>{{ r.doctor_view }}</b></div>
-    <div><span>Exact sum of ticked items</span><b>₹{{ '{:,}'.format(r.totals.inr_min) }} – ₹{{ '{:,}'.format(r.totals.inr_max) }}</b></div>
+    <div><span>Exact sums (lower – upper)</span><b>₹{{ '{:,}'.format(r.totals.inr_min) }} – ₹{{ '{:,}'.format(r.totals.inr_max) }}</b></div>
     <div><span>Items</span><b>{{ r.totals['items'] }}{% if r.totals.unpriced %} <small class="muted">({{ r.totals.unpriced }} without a price)</small>{% endif %}</b></div>
     <div><span>Checked on</span><b>{{ r.verified_on or '—' }}</b></div>
   </div>
@@ -49,7 +49,7 @@
   {% if r.total_note %}<div class="muted" style="margin-bottom:0.6rem;">{{ r.total_note }}</div>{% endif %}
   {% if r.excludes %}<div class="muted" style="margin-bottom:0.6rem;">Not included: {{ r.excludes|join('; ') }}</div>{% endif %}
   <table class="mi-table">
-    <thead><tr><th>S.No</th><th>Item</th><th>Type</th><th>Amount</th><th>In ₹</th><th>Needed</th><th>Paid by</th><th>In total</th></tr></thead>
+    <thead><tr><th>S.No</th><th>Item</th><th>Type</th><th>Amount</th><th>In ₹</th><th>Needed</th><th>Paid by</th><th>Counted in</th></tr></thead>
     <tbody>
     {% for it in r['items'] %}
     <tr class="mi-row {{ 'off' if not it.is_active }}" onclick="miOpen({{ it.id }})">
@@ -60,7 +60,7 @@
       <td>{% if it.inr_min is not none %}₹{{ '{:,.0f}'.format(it.inr_min) }}{% if it.inr_max is not none and it.inr_max != it.inr_min %}–{{ '{:,.0f}'.format(it.inr_max) }}{% endif %}{% else %}—{% endif %}</td>
       <td>{{ {'true':'Yes','conditional':'Sometimes','false':'Optional'}.get(it.required, it.required) }}</td>
       <td>{{ it.payer|capitalize }}</td>
-      <td>{{ '✓' if it.in_total else '' }}</td>
+      <td>{{ 'low + high' if it.in_min and it.in_max else 'high only' if it.in_max else 'low only' if it.in_min else '—' }}</td>
     </tr>
     {% endfor %}
     </tbody>
@@ -103,7 +103,8 @@
     <select name="required">{% for k, v in [('true','Yes, everyone'),('conditional','Sometimes'),('false','Optional')] %}<option value="{{ k }}" {{ 'selected' if it.required == k }}>{{ v }}</option>{% endfor %}</select>
     <label>Paid by</label>
     <select name="payer">{% for p in payers %}<option value="{{ p }}" {{ 'selected' if it.payer == p }}>{{ p|capitalize }}</option>{% endfor %}</select>
-    <label><input type="checkbox" name="in_total" value="1" {{ 'checked' if it.in_total }} style="width:auto;"> Count in the overall figure the doctor sees</label>
+    <label><input type="checkbox" name="in_min" value="1" {{ 'checked' if it.in_min }} style="width:auto;"> Count in the LOWER figure (every doctor pays this)</label>
+    <label><input type="checkbox" name="in_max" value="1" {{ 'checked' if it.in_max }} style="width:auto;"> Count in the UPPER figure</label>
     <label><input type="checkbox" name="is_active" value="1" {{ 'checked' if it.is_active }} style="width:auto;"> Active</label>
     <label>Note</label><textarea name="note" rows="3">{{ it.note }}</textarea>
     <label>Source</label><textarea name="source" rows="3">{{ it.source }}</textarea>
