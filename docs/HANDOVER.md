@@ -8,7 +8,7 @@ doctor website), including **NEET PG** and **International Pathways**. 12thPlus 
 documented separately (later).
 
 > Copies of these docs live in three places: GitHub (this repo, `docs/`), the founder's Mac
-> (`~/GooCampus-Handover-Docs/`, refreshed with each update, plus dated zip copies), and the working
+> (`~/Desktop/Claude Code/GooCampus-Handover-Docs/`, refreshed with each update, plus dated zip copies), and the working
 > copy on the Mac.
 
 ---
@@ -126,7 +126,7 @@ A human team taking over can follow the same split.
 | `~/goocampus-intl-backups/` | International research, loaders, every guide version, change logs |
 | `~/Desktop/GooCampus College Dashboard/` | NEET counselling files, e-book sources |
 | `~/goocampus-ug-archive`, `~/goocampus-josaa-archive`, `~/goocampus-clat-archive`, `~/goocampus-kcet-comedk-archive` | exam archives (12thPlus later) |
-| `~/GooCampus-Handover-Docs/` | a copy of these docs |
+| `~/Desktop/Claude Code/GooCampus-Handover-Docs/` | a copy of these docs |
 
 All authority PDFs are also backed up in R2 by the portal.
 
