@@ -159,7 +159,7 @@ def admin_list():
             conds.append("status IN (" + ','.join(['?'] * len(OPEN)) + ")"); params += list(OPEN)
         elif f_status in STATUSES:
             conds.append("status = ?"); params.append(f_status)
-        if f_country in COUNTRY_LABELS:
+        if f_country and f_country in COUNTRY_LABELS:   # '' = General is a label, not a filter (all countries)
             conds.append("country = ?"); params.append(f_country)
         if f_kind in KINDS:
             conds.append("kind = ?"); params.append(f_kind)

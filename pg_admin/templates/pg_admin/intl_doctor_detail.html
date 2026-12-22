@@ -1,0 +1,50 @@
+{% extends "pg_admin/pg_admin_base.html" %}
+{% block title %}{{ d.name }} · International{% endblock %}
+
+{% block section_extra_css %}{% include "pg_admin/_mi_css.html" %}
+<style>
+  .idd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem;}
+  .idd-box{background:#fff;border:1px solid var(--gray-200,#e5e7eb);border-radius:10px;padding:0.9rem 1rem;}
+  .idd-box h3{font-size:0.95rem;margin:0 0 0.5rem;}
+  .idd-box table{width:100%;font-size:0.84rem;border-collapse:collapse;}
+  .idd-box td{padding:0.25rem 0.3rem;border-top:1px solid #f3f4f6;vertical-align:top;}
+</style>
+{% endblock %}
+
+{% block section_content %}
+<div class="mi-header">
+  <h1>{{ d.name }}</h1>
+  <p>{{ d.mobile }}{% if d.email %} · {{ d.email }}{% endif %}{% if d.state %} · {{ d.state }}{% endif %}
+     · {{ 'Paid' if d.paid else 'Free' }} · Follow-up: {{ d.followup }}
+     · <a href="{{ url_for('pg_user_detail', user_id=d.id) }}">Open in Registered Doctors (follow-ups)</a>
+     · <a href="{{ url_for('pg_intl_doctors') }}">Back to list</a></p>
+</div>
+
+<div class="idd-grid">
+  <div class="idd-box"><h3>Guides bought</h3>
+    <table>{% for a in access %}<tr><td>{{ a.ebook_code }}</td><td>{{ ist(a.starts_at).strftime('%d %b %Y') if a.starts_at else '' }} → {{ ist(a.expires_at).strftime('%d %b %Y') if a.expires_at else 'no end' }}</td><td>{{ a.source }}</td></tr>
+    {% else %}<tr><td>Nothing bought yet.</td></tr>{% endfor %}</table></div>
+
+  <div class="idd-box"><h3>Checkout attempts</h3>
+    <table>{% for o in orders %}<tr><td>{{ o.ebook_code }}</td><td>₹{{ '{:,.0f}'.format(o.payable or 0) }}</td><td>{{ 'Paid' if o.status == 'paid' else 'Not completed' }}</td><td>{{ ist(o.created_at).strftime('%d %b, %I:%M %p') if o.created_at else '' }}</td></tr>
+    {% else %}<tr><td>No checkout started.</td></tr>{% endfor %}</table></div>
+
+  <div class="idd-box"><h3>Planner progress</h3>
+    <table>{% for p in progress %}<tr><td>{{ countries.get(p.country, p.country) }}</td><td>{{ p.done }} done · {{ p.doing }} in progress</td></tr>
+    {% else %}<tr><td>No steps marked yet.</td></tr>{% endfor %}
+    <tr><td>Countries</td><td>{{ d.country_list|join(', ') or '—' }}</td></tr></table></div>
+
+  <div class="idd-box"><h3>My Career File: documents ({{ d.docs }}) · details entries {{ d.portfolio }}</h3>
+    <table>{% for x in docs %}<tr><td>{{ x.label }}</td><td>×{{ x.n }}</td><td>{{ ist(x.last).strftime('%d %b %Y') if x.last else '' }}</td></tr>
+    {% else %}<tr><td>No documents uploaded.</td></tr>{% endfor %}</table></div>
+
+  <div class="idd-box"><h3>Support requests</h3>
+    <table>{% for r in requests_ %}<tr><td>{{ countries.get(r.country, r.country) }}</td><td>{{ r.service }}{% if r.ask_count > 1 %} (×{{ r.ask_count }}){% endif %}</td><td>{{ r.status }}</td><td>{{ ist(r.created_at).strftime('%d %b') if r.created_at else '' }}</td></tr>
+    {% else %}<tr><td>None.</td></tr>{% endfor %}</table>
+    <div class="mi-sub" style="margin-top:0.4rem;"><a href="/admin/pg/pathway-requests?status=all&q={{ d.mobile|urlencode }}">Open in Pathway Support Requests</a></div></div>
+
+  <div class="idd-box"><h3>What they tapped (latest 100) · e-book pages read {{ d.pages }}</h3>
+    <table>{% for e in events %}<tr><td>{{ ist(e.created_at).strftime('%d %b, %I:%M %p') if e.created_at else '' }}</td><td>{{ e.label }}</td><td class="mi-sub">{{ e.what }}</td></tr>
+    {% else %}<tr><td>No clicks recorded yet.</td></tr>{% endfor %}</table></div>
+</div>
+{% endblock %}

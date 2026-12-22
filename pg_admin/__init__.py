@@ -779,5 +779,7 @@ def register_pg_admin(app):
     # International career file: plan choice, My Documents, Portfolio, CV data, Conferences & Events (2026-11-19).
     from pg_admin import pathway_support as _psupport      # International Level 1 support requests (2026-12-15)
     _psupport.register(app)
+    from pg_admin import intl_doctors as _intl_docs        # International Registered Doctors (2026-12-22)
+    _intl_docs.register(app)
     from pg_admin import career_vault as _career
     _career.register(app)

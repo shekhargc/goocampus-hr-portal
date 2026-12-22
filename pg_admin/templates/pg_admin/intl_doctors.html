@@ -1,0 +1,95 @@
+{% extends "pg_admin/pg_admin_base.html" %}
+{% block title %}International Registered Doctors{% endblock %}
+
+{% block section_extra_css %}{% include "pg_admin/_mi_css.html" %}
+<style>
+  .id-cards{display:flex;gap:0.6rem;flex-wrap:wrap;margin-bottom:1rem;}
+  .id-card{background:#fff;border:1px solid var(--gray-200,#e5e7eb);border-radius:10px;padding:0.6rem 0.9rem;min-width:130px;text-decoration:none;color:inherit;}
+  .id-card.on{border-color:#4f46e5;box-shadow:0 0 0 1px #4f46e5;}
+  .id-card b{display:block;font-size:1.3rem;}
+  .id-card span{font-size:0.78rem;color:var(--gray-500,#6b7280);}
+  .id-tabs{display:flex;gap:0.4rem;margin-bottom:0.8rem;}
+  .id-tab{padding:0.4rem 0.9rem;border-radius:8px;text-decoration:none;color:#374151;background:#f3f4f6;font-size:0.88rem;}
+  .id-tab.on{background:#4f46e5;color:#fff;}
+</style>
+{% endblock %}
+
+{% block section_content %}
+<div class="mi-header">
+  <h1>International Registered Doctors</h1>
+  <p>Every doctor who has used the International dashboard, free or paid: what they bought or tried to buy, what they tapped, how far they are, and the follow-up status (same thread as Registered Doctors). Click a doctor for their full timeline.</p>
+</div>
+
+<div class="id-tabs">
+  <a class="id-tab {{ 'on' if tab == 'doctors' }}" href="{{ url_for('pg_intl_doctors') }}">Signed-in doctors ({{ summary.all }})</a>
+  <a class="id-tab {{ 'on' if tab == 'enquiries' }}" href="{{ url_for('pg_intl_doctors', tab='enquiries') }}">Website enquiries ({{ summary.enquiries }})</a>
+</div>
+
+{% if tab == 'doctors' %}
+<div class="id-cards">
+  {% for k, label in types.items() %}
+  <a class="id-card {{ 'on' if f_type == k }}" href="{{ url_for('pg_intl_doctors', type=k, country=f_country, q=q) }}"><b>{{ summary[k] }}</b><span>{{ label }}</span></a>
+  {% endfor %}
+</div>
+
+<form method="GET" class="mi-controls">
+  <input type="hidden" name="type" value="{{ f_type }}">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search name, mobile, email">
+  <select name="country"><option value="">All countries</option>
+    {% for k, v in countries.items() %}<option value="{{ k }}" {{ 'selected' if f_country == k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <button class="mi-btn mi-btn-primary">Filter</button>
+  <a class="mi-btn mi-btn-ghost" href="{{ url_for('pg_intl_doctors') }}">Reset</a>
+  <a class="mi-btn mi-btn-ghost" href="{{ url_for('pg_intl_doctors', type=f_type, country=f_country, q=q, export=1) }}">Download Excel</a>
+</form>
+
+<table class="mi-table">
+  <thead><tr><th>S.No</th><th>Doctor</th><th>Countries</th><th>Plan</th><th>Progress</th><th>Interest</th><th>Follow-up</th><th>Last active</th></tr></thead>
+  <tbody>
+  {% for d in rows %}
+  <tr class="mi-row" onclick="location.href='{{ url_for('pg_intl_doctor_detail', user_id=d.id) }}'">
+    <td>{{ loop.index }}</td>
+    <td><div class="mi-name">{{ d.name }}{% if d.is_team %} <span class="chip" style="background:#f3f4f6;">Team</span>{% endif %}</div>
+        <div class="mi-sub">{{ d.mobile }}{% if d.email %} · {{ d.email }}{% endif %}</div></td>
+    <td>{{ d.country_list|join(', ') or '—' }}</td>
+    <td>{% if d.paid %}<span class="chip" style="background:#dcfce7;color:#166534;">Paid</span>
+          <div class="mi-sub">{{ d.paid_codes|join(', ') }}{% if d.expires %} · till {{ ist(d.expires).strftime('%d %b %Y') }}{% endif %}</div>
+        {% else %}<span class="chip" style="background:#eef2ff;color:#3730a3;">Free</span>
+          {% if d.checkout_open %}<div class="mi-sub" style="color:#b45309;">Checkout not completed ×{{ d.orders_open }}</div>{% endif %}
+          {% if d.expired_codes %}<div class="mi-sub">Expired: {{ d.expired_codes|join(', ') }}</div>{% endif %}
+        {% endif %}</td>
+    <td><div class="mi-sub">Steps done {{ d.stages_done }} · Docs {{ d.docs }} · Career File {{ d.portfolio }} · Pages read {{ d.pages }}</div></td>
+    <td>{% if d.interest_list %}{% for l, n in d.interest_list[:2] %}<div class="mi-sub">{{ l }} ×{{ n }}</div>{% endfor %}{% else %}—{% endif %}
+        {% if d.requests %}<div class="mi-sub" style="color:#4f46e5;">Support requests {{ d.requests }}{% if d.requests_open %} ({{ d.requests_open }} open){% endif %}</div>{% endif %}</td>
+    <td>{{ d.followup }}</td>
+    <td>{{ ist(d.last_active).strftime('%d %b, %I:%M %p') if d.last_active else '—' }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" style="text-align:center;color:var(--gray-500);padding:1.5rem;">No doctors here yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% else %}
+<p class="mi-sub" style="margin-bottom:0.6rem;">People who filled "Talk to a counsellor" on the public International pages (they also appear in Sales → Inquiries, where the team follows them up). "Signed up" = the same mobile has a goocampus.in account.</p>
+<div style="margin-bottom:0.6rem;"><a class="mi-btn mi-btn-ghost" href="{{ url_for('pg_intl_doctors', tab='enquiries', export=1) }}">Download Excel</a></div>
+<table class="mi-table">
+  <thead><tr><th>S.No</th><th>Name</th><th>Country</th><th>Times enquired</th><th>Status</th><th>Signed up</th><th>Last update</th></tr></thead>
+  <tbody>
+  {% for r in enquiries %}
+  <tr>
+    <td>{{ loop.index }}</td>
+    <td><div class="mi-name">{{ r.lead_name or '—' }}</div><div class="mi-sub">{{ r.phone }}{% if r.email %} · {{ r.email }}{% endif %}</div></td>
+    <td>{{ r.country or '—' }}</td>
+    <td>{{ r.n }}</td>
+    <td>{{ r.inquiry_status or 'New' }}</td>
+    <td>{{ 'Yes' if r.signed_up else 'No' }}</td>
+    <td>{{ ist(r.updated_at or r.created_at).strftime('%d %b %Y') if (r.updated_at or r.created_at) else '' }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" style="text-align:center;color:var(--gray-500);padding:1.5rem;">No International website enquiries yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

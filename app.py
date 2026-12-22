@@ -48642,6 +48642,7 @@ ACCESS_SECTION_CATALOG = [
             ('mgmt_inquiries', 'Management / NRI Inquiries', 'Call-back requests from the Management / NRI / deemed-quota pages, with budget; Edit = add follow-ups'),
             ('doctor_feedback', 'Doctor Feedback', 'Doctors\' ratings + comments on the goocampus.in dashboard; low ratings alert for a call-back; Edit = status + notes'),
             ('pathway_requests', 'Pathway Support Requests', 'International dashboard requests (step support, consulting package, counsellor call); Edit = status, fee, notes'),
+            ('intl_doctors', 'International Registered Doctors', 'Every doctor on the International dashboard (free/paid, checkout not completed, clicks, progress) + International website enquiries; view + Excel'),
         ],
     },
 ]
@@ -51896,6 +51897,8 @@ ACCESS_ROUTE_MAP = {
     'pg_mgmt_inquiry_followup': _ap('goocampus_in', 'mgmt_inquiries', 'edit'),
     'pg_pathway_requests':   _ap('goocampus_in', 'pathway_requests', 'view'),
     'pg_pathway_request_update': _ap('goocampus_in', 'pathway_requests', 'edit'),
+    'pg_intl_doctors':       _ap('goocampus_in', 'intl_doctors', 'view'),
+    'pg_intl_doctor_detail': _ap('goocampus_in', 'intl_doctors', 'view'),
     'pg_feedback_admin':     _ap('goocampus_in', 'doctor_feedback', 'view'),
     'pg_feedback_download':  _ap('goocampus_in', 'doctor_feedback', 'view'),
     'pg_feedback_update':    _ap('goocampus_in', 'doctor_feedback', 'edit'),

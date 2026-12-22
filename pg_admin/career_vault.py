@@ -60,6 +60,12 @@ DOC_TYPES = [
     ('other', 'Other document', False),
 ]
 _DOC_CODES = {c for c, _l, _k in DOC_TYPES}
+# My Career File → Documents (founder 2026-12-22): per pathway, the COMMON documents every pathway needs first, then the
+# documents that pathway's planner steps add. One upload counts everywhere (Career File + every planner step).
+COMMON_DOCS = ('passport', 'photo', 'mbbs_degree', 'mbbs_marks', 'internship', 'registration', 'good_standing',
+               'experience')
+FMG_DOCS = ('internship_abroad', 'fmge')          # common too, for doctors whose MBBS was abroad
+CONF_PREVIEW = 5                                   # free conference preview when the paid locks are on
 _ALLOWED = {'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'}
 MAX_DOC_BYTES = 10 * 1024 * 1024
 
@@ -314,11 +320,48 @@ def api_documents():
             have[x['doc_type']] = have.get(x['doc_type'], 0) + 1
         types = [{'code': c, 'label': l, 'core': k, 'count': have.get(c, 0)} for c, l, k in DOC_TYPES]
         core = [t for t in types if t['core']]
-        return jsonify({'ok': True, 'doc_types': types, 'documents': docs,
-                        'checklist': {'done': sum(1 for t in core if t['count']), 'total': len(core),
-                                      'missing': [t['code'] for t in core if not t['count']]},
-                        'max_mb': MAX_DOC_BYTES // (1024 * 1024)})
+        out = {'ok': True, 'doc_types': types, 'documents': docs,
+               'checklist': {'done': sum(1 for t in core if t['count']), 'total': len(core),
+                             'missing': [t['code'] for t in core if not t['count']]},
+               'max_mb': MAX_DOC_BYTES // (1024 * 1024)}
+        country = (request.args.get('country') or '').strip().lower()
+        if country:
+            out['pathway_checklist'] = pathway_checklist(conn, u['id'], country, have)
+        return jsonify(out)
     return _run(go)
+
+
+def pathway_checklist(conn, user_id, country, have=None):
+    """{country, common:[…], pathway:[…], done, total} — the document list for one pathway: common documents first,
+    then the ones this country's planner steps (for the doctor's route) add, each with its count and the steps."""
+    from pg_admin import pathway_planner as PP
+    if have is None:
+        have = PP._doc_counts(conn, user_id)
+    labels = {c: l for c, l, _k in DOC_TYPES}
+    prof = conn.execute("SELECT * FROM pg_pathway_profile WHERE user_id = ? AND country = ?", (user_id, country)).fetchone()
+    prof = dict(prof) if prof else None
+    route = (prof or {}).get('route') or PP.suggested_route(prof, country)
+    fmg = PP._academic(conn, user_id).get('mbbs_from') == 'abroad'
+    steps = {}
+    pos = 0
+    for st in conn.execute("SELECT stage_no, title, doc_codes FROM pg_pathway_stages WHERE country = ? AND is_active "
+                           "AND route IN ('all', ?) ORDER BY stage_no", (country, route)).fetchall():
+        pos += 1
+        for c in PP._jl(st['doc_codes']):
+            if isinstance(c, str) and c in labels:
+                steps.setdefault(c, []).append({'position': pos, 'title': st['title']})
+    common_codes = list(COMMON_DOCS) + (list(FMG_DOCS) if fmg else [])
+    pathway_codes = [c for c in steps if c not in common_codes and not (c in FMG_DOCS and not fmg)]
+
+    def item(c):
+        n = have.get(c, 0)
+        return {'code': c, 'label': labels.get(c, c), 'count': n, 'have': n > 0, 'multi': c in PP.MULTI_DOCS,
+                'steps': steps.get(c, [])}
+    common = [item(c) for c in common_codes]
+    pathway = [item(c) for c in pathway_codes]
+    allx = common + pathway
+    return {'country': country, 'route': route, 'common': common, 'pathway': pathway,
+            'done': sum(1 for x in allx if x['have']), 'total': len(allx)}
 
 
 def _sniff(b):
@@ -515,9 +558,17 @@ def api_cv():
         for k in ('rotations',):
             items[k] = _sort_dated(items[k])
         on = {g['code'] for g in _groups(conn, u['id'], items) if g['on']}
-        sections = [{'key': s['key'], 'label': s['label'], 'group': s['group'], 'items': items[s['key']]}
+        sections = [{'key': s['key'], 'label': s['label'], 'group': s['group'], 'items': items[s['key']],
+                     'total_items': len(items[s['key']])}
                     for s in PORTFOLIO if items[s['key']] and s['group'] in on]
-        return jsonify({'ok': True, 'profile': prof, 'sections': sections,
+        # paid locks (founder 2026-12-22): filling in is free; with nothing bought the CV is a PREVIEW (first entry of
+        # each section) and the download stays locked. One purchase unlocks it for every country.
+        from pg_admin import ebooks as EB
+        locked = EB.tools_locked(conn, u['id'])
+        if locked:
+            for sec in sections:
+                sec['items'] = sec['items'][:1]
+        return jsonify({'ok': True, 'profile': prof, 'sections': sections, 'locked': locked, 'preview': locked,
                         'target_countries': [COUNTRIES.get(c, c) for c in json.loads(plan['countries'] or '[]')] if plan else [],
                         'empty': not sections})
     return _run(go, _pf_gated)
@@ -548,7 +599,13 @@ def api_conferences():
             "SELECT conference_id, status FROM pg_conference_saves WHERE user_id = ?", (u['id'],)).fetchall()}
         rows = conn.execute("SELECT * FROM pg_conferences WHERE " + " AND ".join(where) +
                             " ORDER BY start_date NULLS LAST, id LIMIT 300", p).fetchall()
+        from pg_admin import ebooks as EB
+        locked = EB.tools_locked(conn, u['id'])      # paid locks on → a free preview of the first few
+        total = len(rows)
+        if locked:
+            rows = rows[:CONF_PREVIEW]
         return jsonify({'ok': True, 'conferences': [_conf_out(r, mine.get(r['id'])) for r in rows],
+                        'locked': locked, 'total': total, 'preview_count': CONF_PREVIEW if locked else None,
                         'countries': [{'code': k, 'label': v} for k, v in CONF_COUNTRIES.items()]})
     return _run(go)
 

@@ -227,6 +227,27 @@ def free_settings(conn):
     return books, n
 
 
+def paywall_on(conn):
+    """Paid locks on the shared tools (founder 2026-12-22): 'on' → the full CV + full conference list need ANY bought
+    guide (one ₹999 purchase unlocks them for every country); 'off' (default) → everything stays open as today.
+    Filling in the Career File (documents + details) is always free. Cached with the gate."""
+    if _GATE.get('pw_at') and time.time() - _GATE['pw_at'] < 30:
+        return _GATE['pw']
+    on = _kv(conn, 'intl_paywall', 'off') == 'on'
+    _GATE.update(pw_at=time.time(), pw=on)
+    return on
+
+
+def intl_paid(conn, user_id, have=None):
+    """True when this doctor holds live access to any guide (a single country or the bundle)."""
+    return bool(owned(conn, user_id) if have is None else have)
+
+
+def tools_locked(conn, user_id, have=None):
+    """CV download / full conferences locked for this doctor? Only when the paywall is on and nothing is bought."""
+    return paywall_on(conn) and not intl_paid(conn, user_id, have)
+
+
 def can_read(conn, user_id, code, chapter_no, have=None):
     """'owned' | 'free' (free book) | 'sample' (free chapter) | None — no reading order any more (founder
     2026-12-15: every chapter and page open once bought; progress is shown, never enforced)."""
@@ -351,7 +372,10 @@ def api_list():
                 item['next_chapter'] = next((c['no'] for c in item['chapters'] if not c['completed'] and not c['locked']), None)
                 item['last_read'] = last.get(b['code'])          # {chapter, page} of the page opened most recently
             out.append(item)
-        return jsonify({'ok': True, 'enabled': True, 'pilot': bool(is_pilot), 'ebooks': out})
+        # shared tools (CV, all conferences): any bought guide unlocks them for every country (founder 2026-12-22)
+        return jsonify({'ok': True, 'enabled': True, 'pilot': bool(is_pilot), 'ebooks': out,
+                        'paid': intl_paid(conn, u['id'], have), 'paywall': paywall_on(conn),
+                        'tools_locked': tools_locked(conn, u['id'], have)})
     except Exception as e:
         try: conn.rollback()
         except Exception: pass
@@ -719,6 +743,8 @@ def admin_page():
         mode, pilots = gate_settings(conn, fresh=True)
         _GATE['pf_at'] = 0
         pf_mode = portfolio_mode(conn)
+        _GATE['pw_at'] = 0
+        paywall = paywall_on(conn)
         from pg_admin import pathway_planner as PP
         stages = PP.stages_for_admin(conn, code)
         phases = PP.phases(conn, code)
@@ -735,7 +761,7 @@ def admin_page():
         conn.close()
     return render_template('pg_admin/ebooks.html', books=books, chapters=chapters, access=access, orders=orders,
                            free_books=sorted(free_books), free_chapters=free_chapters,
-                           book=code, intl_mode=mode, intl_pilots=pilots, pf_mode=pf_mode, stages=stages, routes=ROUTES, phases=phases,
+                           book=code, intl_mode=mode, intl_pilots=pilots, pf_mode=pf_mode, paywall=paywall, stages=stages, routes=ROUTES, phases=phases,
                            journey=journey, regs=regs, reg_meta=reg_meta,
                            active_section='goocampus_in')
 
@@ -812,9 +838,12 @@ def admin_save_gate():
         pf = request.form.get('portfolio_mode')
         if pf in MODES:
             _set_kv(conn, 'portfolio_mode', pf, a.get('name') or 'admin')
+        pw = request.form.get('intl_paywall')
+        if pw in ('on', 'off'):
+            _set_kv(conn, 'intl_paywall', pw, a.get('name') or 'admin')
         _pub_changed(conn, a.get('name') or 'admin')
         conn.commit()
-        _GATE.update(at=0.0, val=None, pf_at=0, fr_at=0)
+        _GATE.update(at=0.0, val=None, pf_at=0, fr_at=0, pw_at=0)
         flash({'pilot': f'International dashboard: only {len(pilots)} pilot number(s) see it.',
                'all': 'International dashboard: open to EVERY doctor.',
                'off': 'International dashboard: hidden from everyone.'}[mode], 'success')
