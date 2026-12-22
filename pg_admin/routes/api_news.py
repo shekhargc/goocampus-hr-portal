@@ -669,7 +669,10 @@ def counselling_status(conn, code, today=None, headings=None):
     for r in rows:
         lab = r.get('label') or ''
         if 'on hold' in lab.lower():
-            m = re.search(r'\(([^)]+)\)', lab)
+            # reason = the brackets AFTER "on hold", not the first ones in the label ("Round 3 counselling (hybrid) —
+            # ON HOLD (postponed till further notice)" read "on hold (hybrid)", 2026-12-22)
+            m = _HOLD_RE.search(lab)
+            m = m if (m and m.group(1)) else re.search(r'\(([^)]+)\)', lab)
             holds[(r['round'] or '', r['event'])] = (m.group(1) if m else (r.get('note') or '')[:80]).strip()
             k0 = r['round'] or ''
             if r.get('start_date') and (k0 not in hold_start or r['start_date'] < hold_start[k0]):
@@ -805,7 +808,9 @@ def counselling_status(conn, code, today=None, headings=None):
     # options next to the CQ round) is still open → it is the next deadline (website 2026-11-25: AP card had no
     # "Next:" line while MQ options were open till 26 Nov 2 PM)
     extra = None
-    if not dl:
+    # ...also when the only "deadline" left is a HELD date: an open extra window is the real next step (MCC 2026-12-22:
+    # "Next: Stray · Seat allotment processing · On hold" while the reopened resignation window closed 23 Dec 2 PM)
+    if not dl or dl['on_hold']:
         ex = [r for r in rows if r['event'] == 'other' and 'on hold' not in (r.get('label') or '').lower()
               and (r['end_date'] or r['start_date']) >= today
               and not ((r['end_date'] or r['start_date']) == today and _closed_today(r.get('time_text'), today))]
@@ -841,8 +846,11 @@ def counselling_status(conn, code, today=None, headings=None):
                         + (f", {rep['time']}" if rep['time'] else '')
                         + (' (no extension)' if 'no extension' in (rep['note'] or '').lower() else ''))
     # A step on hold in a round that isn't finished leads the headline.
-    hold = next((i for i in flat if i['on_hold'] and any(j['round'] == i['round'] and j['status'] != 'done'
-                                                         for j in flat)), None)
+    # ...or a held step in the LATEST round even if all its dates have passed: a postponed round (MCC Notice 16,
+    # Maharashtra Notice 06) read "Round 3 completed — next round dates awaited" once its old dates went by (2026-12-22)
+    _last_r = max((i['round'] for i in flat if i['round']), key=lambda r: rorder.get(r, 50), default=None)
+    hold = next((i for i in flat if i['on_hold'] and (i['round'] == _last_r or any(
+        j['round'] == i['round'] and j['status'] != 'done' for j in flat))), None)
     if hold and current and current['round'] == hold['round']:
         # the round is still running (a step open now) — lead with it and add the held step after
         more = f" · {hold['label'].lower()} on hold" + (f" ({hold['hold_reason']})" if hold['hold_reason'] else '')
@@ -857,6 +865,17 @@ def counselling_status(conn, code, today=None, headings=None):
             more = f" · {rest['label'].lower()} from {_fmt_d(_date.fromisoformat(rest['start']))} subject to it"
             if len(headline + more) <= 90:
                 headline += more
+        if extra:
+            # an open window next to the hold (resignation reopened while Round 3 waits) is what doctors act on —
+            # keep it in the headline, ahead of the hold when both don't fit (2026-12-22)
+            ext = (f"{extra['label']} open till {_fmt_d(extra['end'])}"
+                   + (f", {extra['time']}" if extra['time'] else ''))
+            more = f" · {ext[0].lower() + ext[1:]}"
+            if len(headline + more) <= 90:
+                headline += more
+            else:
+                both = f"{ext} · {hold['round'] + ' ' if hold['round'] else ''}on hold"
+                headline = both if len(both) <= 90 else ext
     done = sum(1 for i in flat if i['status'] == 'done')
     # 'completed' only once a FINAL round (Mop-up / Stray) is published and every step is done — dates
     # all passed with just registration / verification, or only Round 1-2 out, is NOT the end of
