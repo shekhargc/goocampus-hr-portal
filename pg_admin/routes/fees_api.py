@@ -38,7 +38,17 @@ def api_fees_import():
     try:
         known = conn.execute("SELECT COUNT(*) AS n FROM pg_cutoffs WHERE authority = ?", [authority]).fetchone()['n']
         if not known:
-            return jsonify({'ok': False, 'error': f'unknown authority {authority!r} (not in pg_cutoffs)'}), 400
+            # founder 2026-12-22: an authority with a 2026 seat matrix but no 2025 cut-offs (Manipur RIMS) may
+            # load its fees too — the seat matrix shows them via seat_matrix_authority(body)
+            try:
+                bodies = conn.execute("SELECT DISTINCT counselling_body FROM pg_seat_matrix").fetchall()
+                known = any(F.seat_matrix_authority(r['counselling_body']) == authority for r in bodies)
+            except Exception as e:
+                logging.warning("api_fees_import seat-matrix check: %s", e)
+                try: conn.rollback()
+                except Exception: pass
+        if not known:
+            return jsonify({'ok': False, 'error': f'unknown authority {authority!r} (not in pg_cutoffs or the seat matrix)'}), 400
         n = F.load_rows(conn, authority, rows, (b.get('loaded_by') or 'fee import')[:80],
                         replace=b.get('replace', True) is not False, fee_year=fee_year)
         return jsonify({'ok': True, 'authority': authority, 'fee_year': fee_year, 'written': n,
