@@ -859,23 +859,33 @@ def counselling_status(conn, code, today=None, headings=None):
     elif hold:
         rest = next((j for j in flat if j['round'] == hold['round'] and j['status'] in ('live', 'upcoming')
                      and not j['on_hold'] and j.get('subject_to_hold')), None)
-        headline = f"{hold['round'] + ' ' if hold['round'] else ''}{hold['label'].lower()} on hold" + (
-            f" ({hold['hold_reason']})" if hold['hold_reason'] else '')
+        _hr = hold['round'] + ' ' if hold['round'] else ''
+        _rsn = hold['hold_reason'] or ''
+        headline = f"{_hr}{hold['label'].lower()} on hold" + (f" ({_rsn})" if _rsn else '')
+        if len(headline) > 90 and re.search(r'[;,]', _rsn):
+            # a long reason is cut at its first clause, not mid-word by the 90-char limit (2026-12-22: Maharashtra
+            # "postponed until MCC announces Round 3; CET Cell Notice 06, 9 Dec")
+            headline = f"{_hr}{hold['label'].lower()} on hold ({re.split(r'[;,]', _rsn)[0].strip()})"
         if rest:
             more = f" · {rest['label'].lower()} from {_fmt_d(_date.fromisoformat(rest['start']))} subject to it"
             if len(headline + more) <= 90:
                 headline += more
         if extra:
             # an open window next to the hold (resignation reopened while Round 3 waits) is what doctors act on —
-            # keep it in the headline, ahead of the hold when both don't fit (2026-12-22)
-            ext = (f"{extra['label']} open till {_fmt_d(extra['end'])}"
-                   + (f", {extra['time']}" if extra['time'] else ''))
-            more = f" · {ext[0].lower() + ext[1:]}"
+            # keep both: full hold + window, else "Round 3 on hold · <window> till <date>", else the window (2026-12-22)
+            _till = f" till {_fmt_d(extra['end'])}" + (f", {extra['time']}" if extra['time'] else '')
+            _xl = extra['label'][0].lower() + extra['label'][1:]
+            more = f" · {_xl} open{_till}"
+            short = f"{_hr}on hold · {_xl}{_till}"
+            if len(short) > 90 and re.search(r'\s[—–]\s', _xl):      # drop a trailing " — reopened" qualifier
+                _xs = re.split(r'\s[—–]\s', _xl)[0].strip()
+                short = f"{_hr}on hold · {_xs}{_till}"
             if len(headline + more) <= 90:
                 headline += more
+            elif len(short) <= 90:
+                headline = short[0].upper() + short[1:]
             else:
-                both = f"{ext} · {hold['round'] + ' ' if hold['round'] else ''}on hold"
-                headline = both if len(both) <= 90 else ext
+                headline = f"{extra['label']} open{_till}"
     done = sum(1 for i in flat if i['status'] == 'done')
     # 'completed' only once a FINAL round (Mop-up / Stray) is published and every step is done — dates
     # all passed with just registration / verification, or only Round 1-2 out, is NOT the end of
