@@ -31,8 +31,14 @@
     {% endif %}
 
     {# ── International Pathways: everything for the international dashboards in one place (founder 2026-12-17) ── #}
-    {% if session.get('is_admin') or can_access('goocampus_in','pathway_requests','view') %}
+    {% if session.get('is_admin') or can_access('goocampus_in','pathway_requests','view') or can_access('goocampus_in','intl_doctors','view') %}
     <div class="sec-nav-group-label">International Pathways</div>
+    {% if can_access('goocampus_in','intl_doctors','view') %}
+    <a href="/admin/pg/intl-doctors" class="sec-nav-item" data-tooltip="International Registered Doctors (free + paid, clicks, follow-up)">
+        <span class="sec-nav-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg></span>
+        <span class="sec-nav-text">International Doctors</span>
+    </a>
+    {% endif %}
     {% if can_access('goocampus_in','pathway_requests','view') %}
     <a href="/admin/pg/pathway-requests" class="sec-nav-item" data-tooltip="Pathway Support Requests (International)">
         <span class="sec-nav-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 010 20M12 2a15.3 15.3 0 000 20"/></svg></span>
