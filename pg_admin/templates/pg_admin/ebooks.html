@@ -62,7 +62,7 @@
         <td>{{ loop.index }}</td>
         <td><b>{{ b.title }}</b>{% if b.is_bundle %}<div class="eb-sub">bundle: {{ b.bundle_codes }}</div>{% else %} <a href="?book={{ b.code }}" class="eb-sub">chapters →</a>{% endif %}</td>
         <td>{% if b.is_bundle %}—{% else %}{{ b.chapters_n.n }} / {{ b.chapters_n.p }}{% if b.code in free_books %} <span class="eb-pill" style="background:#dbeafe;color:#1e40af;">free</span>{% endif %}{% endif %}</td>
-        <td>₹{{ '%.0f'|format(b.money[0]) }} + {{ '%.0f'|format(b.gst_percent) }}% = <b>₹{{ '%.0f'|format(b.money[2]) }}</b></td>
+        <td>₹{{ '%.2f'|format(b.money[0]) }} + {{ '%.0f'|format(b.gst_percent) }}% = <b>₹{{ '%.2f'|format(b.money[2]) }}</b></td>
         <td>{{ b.validity_days }} days</td>
         <td>{{ b.buyers }}</td>
         <td>{% if b.is_active and b.money[0] > 0 %}<span class="eb-pill" style="background:#dcfce7;color:#166534;">on sale</span>{% elif b.is_active %}<span class="eb-pill" style="background:#fef3c7;color:#92400e;">active, no price</span>{% else %}<span class="eb-pill" style="background:#e5e7eb;color:#374151;">hidden</span>{% endif %}</td>
@@ -73,7 +73,7 @@
           <input type="hidden" name="code" value="{{ b.code }}">
           <label class="eb-sub">Title<br><input class="eb-in" name="title" value="{{ b.title }}" style="width:100%;"></label>
           <label class="eb-sub">Subtitle<br><input class="eb-in" name="subtitle" value="{{ b.subtitle or '' }}" style="width:100%;"></label>
-          <label class="eb-sub">Price ₹ (before GST)<br><input class="eb-in" name="price" value="{{ '%.0f'|format(b.price or 0) }}"></label>
+          <label class="eb-sub">Price ₹ (before GST)<br><input class="eb-in" name="price" value="{{ '%.2f'|format(b.price or 0) }}"></label>
           <label class="eb-sub">GST %<br><input class="eb-in" name="gst_percent" value="{{ '%.0f'|format(b.gst_percent or 18) }}"></label>
           <label class="eb-sub">Validity (days)<br><input class="eb-in" name="validity_days" value="{{ b.validity_days }}"></label>
           <label class="eb-sub" style="grid-column:1/-1;">Short description (shown on the card)<br><textarea class="eb-in" name="blurb" style="width:100%;min-height:60px;">{{ b.blurb or '' }}</textarea></label>
