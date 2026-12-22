@@ -325,7 +325,12 @@ def api_documents():
                              'missing': [t['code'] for t in core if not t['count']]},
                'max_mb': MAX_DOC_BYTES // (1024 * 1024)}
         country = (request.args.get('country') or '').strip().lower()
-        if country:
+        if not country and request.args.get('context') == 'international':
+            # no country on the shared Career File page → the doctor's most recent pathway (website, 2026-12-22)
+            r = conn.execute("SELECT country FROM pg_pathway_profile WHERE user_id = ? ORDER BY updated_at DESC NULLS LAST "
+                             "LIMIT 1", (u['id'],)).fetchone()
+            country = r['country'] if r else ''
+        if country or request.args.get('context') == 'international':   # no pathway yet → common documents only
             out['pathway_checklist'] = pathway_checklist(conn, u['id'], country, have)
         return jsonify(out)
     return _run(go)
@@ -564,7 +569,8 @@ def api_cv():
         # paid locks (founder 2026-12-22): filling in is free; with nothing bought the CV is a PREVIEW (first entry of
         # each section) and the download stays locked. One purchase unlocks it for every country.
         from pg_admin import ebooks as EB
-        locked = EB.tools_locked(conn, u['id'])
+        # only the International CV is locked (?context=international); the India Portfolio CV stays open
+        locked = request.args.get('context') == 'international' and EB.tools_locked(conn, u['id'])
         if locked:
             for sec in sections:
                 sec['items'] = sec['items'][:1]
