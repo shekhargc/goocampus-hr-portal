@@ -73,6 +73,12 @@
 {% else %}
 <p class="mi-sub" style="margin-bottom:0.6rem;">People who filled "Talk to a counsellor" on the public International pages (they also appear in Sales → Inquiries, where the team follows them up). "Signed up" = the same mobile has a goocampus.in account.</p>
 <div style="margin-bottom:0.6rem;"><a class="mi-btn mi-btn-ghost" href="{{ url_for('pg_intl_doctors', tab='enquiries', export=1) }}">Download Excel</a></div>
+{% if taps %}
+<div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:0.7rem 0.9rem;margin-bottom:0.8rem;">
+  <b style="font-size:0.88rem;">Public page taps (not signed in, so no name)</b>
+  {% for t in taps %}<div class="mi-sub">{{ t.label }}: {{ t.n30 }} in the last 30 days · {{ t.n }} in all</div>{% endfor %}
+</div>
+{% endif %}
 <table class="mi-table">
   <thead><tr><th>S.No</th><th>Name</th><th>Country</th><th>Times enquired</th><th>Status</th><th>Signed up</th><th>Last update</th></tr></thead>
   <tbody>

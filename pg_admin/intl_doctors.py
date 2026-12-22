@@ -31,7 +31,7 @@ EVENT_LABELS = {
     'checkout_open': 'Opened checkout', 'checkout_dismissed': 'Closed checkout without paying',
     'cv_download_locked': 'Tapped CV download (locked)', 'conferences_locked': 'Tapped more conferences (locked)',
     'enquire_click': 'Tapped Enquire / Talk to a counsellor', 'country_open': 'Opened a country',
-    'planner_open': 'Opened the planner', 'ebook_open': 'Opened the e-book', 'section_view': 'Opened a section',
+    'planner_open': 'Opened the planner', 'start_free_click': 'Tapped Start free (public page)', 'ebook_open': 'Opened the e-book', 'section_view': 'Opened a section',
 }
 TYPES = {'all': 'All', 'paid': 'Paid', 'free': 'Free', 'checkout': 'Checkout not completed',
          'requested': 'Asked for a call / support', 'interested': 'Tapped locked / upgrade'}
@@ -222,6 +222,17 @@ def _filter(rows, f_type, f_country, q):
     return rows
 
 
+def public_taps(conn):
+    """Logged-out taps on the public International pages (no doctor yet) — counts, last 30 days and all time."""
+    rows = _q(conn, "SELECT event_type, COUNT(*) AS n, SUM(CASE WHEN created_at > CURRENT_TIMESTAMP - INTERVAL '30 days' "
+                    "THEN 1 ELSE 0 END) AS n30 FROM pg_user_events WHERE section = 'international' AND user_id IS NULL "
+                    "GROUP BY event_type ORDER BY n DESC")
+    for r in rows:
+        r['label'] = EVENT_LABELS.get(r['event_type'], (r['event_type'] or '').replace('_', ' '))
+        r['n30'] = int(r['n30'] or 0)
+    return rows
+
+
 @login_required
 def admin_list():
     user = _require()
@@ -235,6 +246,7 @@ def admin_list():
     try:
         allrows = collect(conn)
         enquiries = website_enquiries(conn)
+        taps = public_taps(conn)
     finally:
         conn.close()
     countries = _country_labels()
@@ -249,7 +261,7 @@ def admin_list():
     if request.args.get('export') == '1':
         return _export(rows if tab == 'doctors' else None, enquiries if tab == 'enquiries' else None)
     return render_template('pg_admin/intl_doctors.html', rows=rows, enquiries=enquiries, summary=summary, types=TYPES,
-                           countries=countries, f_type=f_type, f_country=f_country, q=q, tab=tab, ist=_ist,
+                           countries=countries, f_type=f_type, f_country=f_country, q=q, tab=tab, ist=_ist, taps=taps,
                            active_section='goocampus_in')
 
 
