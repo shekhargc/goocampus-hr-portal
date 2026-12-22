@@ -122,6 +122,15 @@ def ensure(conn):
                  "WHERE ebook_code = 'usmle')",
                  (BUNDLE_ALL7['title'], BUNDLE_ALL7['bundle_codes'], BUNDLE_ALL7['price'], BUNDLE_ALL['bundle_codes'],
                   BUNDLE_ALL['price']))
+    # Founder 2026-12-22: exactly ₹999 / ₹5,999 at checkout. Admin had 847 / 5084 (→ ₹999.46 / ₹5,999.12). Runs ONCE
+    # (pg_kv flag) and only moves rows still at exactly those values — never touches any other admin price.
+    if _kv(conn, 'ebooks_price_fix_1222') != 'done':
+        conn.execute("UPDATE pg_ebooks SET price = ?, updated_at = CURRENT_TIMESTAMP WHERE NOT is_bundle AND price = ?",
+                     (SINGLE_PRICE, 847))
+        conn.execute("UPDATE pg_ebooks SET price = ?, updated_at = CURRENT_TIMESTAMP "
+                     "WHERE code = 'all3' AND is_bundle AND price = ?", (BUNDLE_ALL7['price'], 5084))
+        _set_kv(conn, 'ebooks_price_fix_1222', 'done', 'system')
+        _pub_changed(conn, 'system')
     conn.commit()
     _READY['done'] = True
 
