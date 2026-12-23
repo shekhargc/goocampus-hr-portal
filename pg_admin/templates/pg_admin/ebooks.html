@@ -153,6 +153,19 @@
     {% else %}
     <div class="eb-sub">No licensing cards yet for this country.</div>
     {% endfor %}
+    {% set ord = reg_meta.get('__order') or {} %}
+    <details style="border-top:1px solid var(--gray-100);padding:0.45rem 0;">
+      <summary style="cursor:pointer;font-size:0.86rem;"><b>Reading order</b> <span class="eb-sub">— the numbered cards doctors see on the licensing page{% if ord.steps %} ({{ ord.steps|length }} steps){% else %} (none: doctors see the plain list){% endif %}{% if ord.admin_edited %} · edited by {{ ord.updated_by }}{% endif %}</span></summary>
+      <form method="post" action="{{ url_for('pg_pathway_save_reg_order') }}" style="margin-top:0.4rem;">
+        <input type="hidden" name="country" value="{{ book }}">
+        <label class="eb-sub">One plain sentence at the top</label>
+        <textarea class="eb-in" name="order_intro" style="width:100%;min-height:50px;">{{ ord.order_intro or '' }}</textarea>
+        <label class="eb-sub">Steps in reading order, one per line: <b>code | label | one-line role</b>. Codes: {% for r in regs %}{{ r.code }}{{ ', ' }}{% endfor %}moving, residency, gcc. Anything not listed stays after these.</label>
+        <textarea class="eb-in" name="steps" style="width:100%;min-height:110px;font-family:monospace;font-size:0.78rem;">{% for x in (ord.steps or []) %}{{ x.id }} | {{ x.label }} | {{ x.role }}
+{% endfor %}</textarea>
+        <button class="eb-btn">Save reading order</button> <span class="eb-sub">Empty both boxes to remove the order. Your edits are kept when the research is re-imported.</span>
+      </form>
+    </details>
   </div>
 
   <div class="eb-card" id="stages">

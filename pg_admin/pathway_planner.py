@@ -267,7 +267,7 @@ def journey(conn, country):
 
 def regulators(conn, country, admin=False):
     """[(code, sort_order, data, is_active, admin_edited, updated_by)] → API shape. '_meta' row = verified_on etc."""
-    regs, meta = [], {}
+    regs, meta, order = [], {}, None
     for r in conn.execute("SELECT * FROM pg_pathway_regulators WHERE country = ? ORDER BY sort_order, code",
                           (country,)).fetchall():
         try:
@@ -277,6 +277,11 @@ def regulators(conn, country, admin=False):
         if r['code'] == '_meta':
             meta = d
             continue
+        if r['code'] == '_order':                # reading order (founder 2026-12-23), never a card
+            order = {**d, 'admin_edited': r['admin_edited'], 'updated_by': r['updated_by']}
+            continue
+        if r['code'].startswith('_'):
+            continue
         if not admin and not r['is_active']:
             continue
         if admin:
@@ -285,7 +290,41 @@ def regulators(conn, country, admin=False):
                          'json': json.dumps(d, indent=1, ensure_ascii=False)})
         else:
             regs.append({**d, 'code': r['code']})
+    if order is not None:
+        meta = {**meta, '__order': order}
     return regs, meta
+
+
+ORDER_TABS = ('moving', 'residency', 'gcc')       # website tab ids that are not regulator codes
+
+
+def reading_order(meta, regs):
+    """'_order' row → (order_intro or None, steps or None). Steps naming a hidden/unknown regulator are dropped;
+    the website keeps any tab not listed in its current place after the listed ones."""
+    o = meta.get('__order') or {}
+    intro = str(o.get('order_intro') or '').strip() or None
+    codes = {str(r.get('code') or '').lower() for r in regs}
+    steps = []
+    for s in (o.get('steps') or []):
+        if not isinstance(s, dict):
+            continue
+        sid = str(s.get('id') or '').strip().lower()
+        if not sid or (sid not in codes and sid not in ORDER_TABS) or any(x['id'] == sid for x in steps):
+            continue
+        steps.append({'id': sid, 'label': str(s.get('label') or '').strip()[:80],
+                      'role': str(s.get('role') or '').strip()[:160]})
+    return intro, (steps or None)
+
+
+def _save_order(conn, country, intro, steps, by, admin):
+    """Upsert the '_order' row. An import never overwrites an order the team edited in admin."""
+    data = json.dumps({'order_intro': (intro or '').strip()[:400], 'steps': steps or []}, ensure_ascii=False)
+    conn.execute("INSERT INTO pg_pathway_regulators (country, code, sort_order, data, admin_edited, updated_by) "
+                 "VALUES (?, '_order', 0, ?, ?, ?) ON CONFLICT (country, code) DO UPDATE SET data = EXCLUDED.data, "
+                 "admin_edited = EXCLUDED.admin_edited OR pg_pathway_regulators.admin_edited, "
+                 "updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP"
+                 + ("" if admin else " WHERE NOT pg_pathway_regulators.admin_edited"),
+                 (country, data, bool(admin), by))
 
 
 def _routes(conn, country):
@@ -817,7 +856,8 @@ def api_regulators():
         if err:
             return err
         regs, meta = regulators(conn, country)
-        return jsonify({'ok': True, 'country': country, 'regulators': regs,
+        intro, steps = reading_order(meta, regs)
+        return jsonify({'ok': True, 'country': country, 'regulators': regs, 'order_intro': intro, 'steps': steps,
                         'verified_on': meta.get('verified_on'), 'residency': meta.get('residency') or {},
                         'gcc_note': meta.get('gcc_note') or [], 'within_uae': meta.get('within_uae') or [],
                         'gcc_summary': meta.get('gcc_summary') or '', 'gcc_wide': meta.get('gcc_wide') or {}})
@@ -860,6 +900,48 @@ def api_regulators_import():
         try: conn.rollback()
         except Exception: pass
         logger.error("api pathway regulators import: %s", e)
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+    finally:
+        conn.close()
+
+
+def _parse_steps(raw):
+    """Admin textarea → steps: one line each, 'id | label | role'."""
+    out = []
+    for line in (raw or '').splitlines():
+        parts = [x.strip() for x in line.split('|')]
+        if parts and parts[0]:
+            out.append({'id': parts[0].lower()[:40], 'label': (parts[1] if len(parts) > 1 else '')[:80],
+                        'role': ' | '.join(parts[2:])[:160] if len(parts) > 2 else ''})
+    return out
+
+
+def api_regulators_order_import():
+    """POST /api/pg/pathway/regulators/order {country, order_intro, steps:[{id, label, role}]} (X-News-Key).
+    Touches only the '_order' row; an order the team edited in admin is never overwritten."""
+    from pg_admin.routes.api_news_ingest import _ok
+    if not _ok():
+        return jsonify({'ok': False, 'error': 'unauthorized'}), 401
+    d = request.get_json(silent=True) or {}
+    country = str(d.get('country') or '').strip().lower()
+    steps = [x for x in (d.get('steps') or []) if isinstance(x, dict) and x.get('id')]
+    if not country:
+        return jsonify({'ok': False, 'error': 'need country'}), 400
+    conn = get_db()
+    try:
+        ensure(conn)
+        _save_order(conn, country, str(d.get('order_intro') or ''),
+                    [{'id': str(x['id']).strip().lower()[:40], 'label': str(x.get('label') or '')[:80],
+                      'role': str(x.get('role') or '')[:160]} for x in steps], 'import', admin=False)
+        conn.commit()
+        regs, meta = regulators(conn, country)
+        intro, out = reading_order(meta, regs)
+        return jsonify({'ok': True, 'country': country, 'order_intro': intro, 'steps': out,
+                        'admin_edited': bool((meta.get('__order') or {}).get('admin_edited'))})
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logger.error("api pathway regulators order: %s", e)
         return jsonify({'ok': False, 'error': 'server_error'}), 500
     finally:
         conn.close()
@@ -1095,6 +1177,28 @@ def admin_save_regulator():
     return redirect(url_for('pg_ebooks_admin', book=country) + '#regulators')
 
 
+def admin_save_reg_order():
+    """POST /admin/pg/pathway/regulator-order {country, order_intro, steps}: the doctor's reading order for the
+    licensing page (kept on re-import). Empty both = no order (the website shows its plain picker)."""
+    from flask import redirect, url_for, flash
+    from pg_admin.ebooks import _admin
+    a = _admin()
+    if not a:
+        flash('Admin access required', 'error'); return redirect(url_for('dashboard'))
+    f = request.form
+    country = (f.get('country') or '').strip().lower()
+    conn = get_db()
+    try:
+        ensure(conn)
+        _save_order(conn, country, f.get('order_intro') or '', _parse_steps(f.get('steps')),
+                    a.get('name') or 'admin', admin=True)
+        conn.commit()
+        flash('Reading order saved.', 'success')
+    finally:
+        conn.close()
+    return redirect(url_for('pg_ebooks_admin', book=country) + '#regulators')
+
+
 def register(app):
     from core.auth import login_required
     from pg_admin import pathway_extras          # Level 2 (2026-12-17): costs, disclaimer, error reports, FMG list
@@ -1115,3 +1219,7 @@ def register(app):
     app.add_url_rule('/api/pg/pathway/regulators', 'api_pg_pathway_regulators', api_regulators, methods=['GET'])
     app.add_url_rule('/api/pg/pathway/regulators/import', 'api_pg_pathway_regulators_import', api_regulators_import,
                      methods=['POST'])
+    app.add_url_rule('/api/pg/pathway/regulators/order', 'api_pg_pathway_regulators_order',
+                     api_regulators_order_import, methods=['POST'])
+    app.add_url_rule('/admin/pg/pathway/regulator-order', 'pg_pathway_save_reg_order',
+                     login_required(admin_save_reg_order), methods=['POST'])
