@@ -50,22 +50,22 @@ TARGETS = {'uae': [('dubai', 'Dubai', 'dha'), ('abu_dhabi', 'Abu Dhabi (incl. Al
 # per-country route names + one-line "who is this for" (website "Ways in" cards); routes without stages are hidden
 ROUTE_INFO = {
     'uae': {'gp': ('General practitioner (MBBS)', 'MBBS + internship, then at least 2 years of clinical experience after internship.'),
-            'specialist': ('Specialist (Indian MD / MS / DNB)', 'Indian MD / MS / DNB with at least 3 years of experience after your PG.'),
-            'residency': ('Residency training in the UAE', 'Enter a UAE residency programme through the EMREE entry exam.')},
+            'specialist': ('Specialist (Indian MD / MS / DNB / DM / MCh)', 'Indian MD / MS / DNB: at least 3 years of experience after your PG. DM / MCh / DrNB / FNB: no post-PG experience needed if recent. Consultant is only open with DM / MCh (5 years after MD/MS, or 4 after DM/MCh), not with MD / MS / DNB alone.'),
+            'residency': ('Residency training in the UAE', 'For recent graduates: sit the EMREE (in Al Ain, UAE), then apply to DoH Abu Dhabi (graduated within 5 years, under 30 on 1 September, EMREE 70+, IELTS 6) or Dubai Health / MBRU (EMREE or SMLE, plus Casper). Some programmes are for UAE nationals only.')},
     # 2026-12-08, official sources (SCFHS / AMC / Medical Board) — research files in ~/goocampus-intl-backups/
-    'saudi': {'gp': ('General practitioner (MBBS)', 'MBBS + internship and at least 1 year of clinical experience; you sit the Saudi Medical Licensure Exam (SMLE).'),
+    'saudi': {'gp': ('General practitioner (MBBS)', 'MBBS + internship, then at least 12 months of clinical experience: SCFHS counts an internship only if it was a full year inside Saudi Arabia, so plan on 12 months of work after your Indian internship (confirm in your Mumaris file). You sit the Saudi Medical Licensure Exam (SMLE).'),
               'specialist': ('Specialist (Indian MD / MS / DNB)', 'SCFHS classifies your PG degree: usually as Registrar, after 2 years of experience after PG and a written assessment.')},
-    'australia': {'gp': ('Standard pathway (MBBS)', 'Pass the AMC MCQ, then the AMC clinical exam or workplace-based assessment, then 12 months of supervised practice.'),
+    'australia': {'gp': ('Standard pathway (MBBS)', 'Pass the AMC MCQ, then the AMC clinical exam (or a workplace-based assessment while working), and complete 12 months of supervised practice before general registration. FMGs use this pathway too.'),
                   'specialist': ('Specialist pathway (MD / MS / DNB)', 'Your specialist college compares your PG training with Australian standards; then 3–24 months of supervised practice.')},
     # Level 2 (2026-12-17), official sources — ~/goocampus-intl-backups/level2_2026-12-17/
-    'qatar': {'gp': ('General practitioner (MBBS)', 'MBBS + internship and clinical experience, then the DHP licensing exam (Prometric) and DataFlow verification.'),
-              'specialist': ('Specialist (Indian MD / MS / DNB / DM / MCh)', 'DHP places your PG degree in a category: DM / MCh usually without an exam after 2 years; MD / MS / DNB after 3 years plus the DHP specialty exam.'),
-              'residency': ('Residency at Hamad Medical Corporation', 'Only for doctors who already hold a Qatar residence permit (e.g. family sponsorship).')},
-    'usmle': {'residency': ('Residency through the Match', 'Pass USMLE Step 1, Step 2 CK and OET, get ECFMG certified, apply through ERAS and match into a first-year US residency (J-1 or H-1B visa).')},
-    'canada': {'residency': ('Residency through CaRMS', 'MBBS doctors and FMGs: MCCQE Part I (and NAC where required), then the CaRMS match. You need Canadian PR or citizenship first.'),
+    'qatar': {'gp': ('General practitioner (MBBS)', 'MBBS + internship, then at least 5 years of clinical experience; verify your documents (DataFlow, Quadrabay or AVS), pass the DHP GP exam at Prometric (or a verified IFOM / USMLE Step 2 / PLAB 1 exemption) and apply for DHP evaluation. Ask DHP early how it treats the 4.5 + 1 year Indian MBBS.'),
+              'specialist': ('Specialist (Indian MD / MS / DNB / DM / MCh / FNB)', 'DHP places your PG degree in a category. DM / MCh / FNB (Category 2): 2 years after the degree, no exam. MD / MS / DNB (Category 3): 3 years after PG in a government or PG-training hospital, plus the DHP specialty exam. Private-hospital work without PG programmes does not count.'),
+              'residency': ('Residency at Hamad Medical Corporation', 'Only for doctors already living in Qatar on a valid residence permit (e.g. family sponsorship); a doctor in India cannot apply. HMC Category D: graduated 2021 or later, IFOM 75 / USMLE Step 2 CK / MCCQE1, IELTS 7.0 and working Arabic.')},
+    'usmle': {'residency': ('Residency through the Match', 'Pass USMLE Step 1 and Step 2 CK, pass OET Medicine and an ECFMG Pathway, apply through ERAS and match into a first-year US residency, then finish ECFMG Certification and get a J-1 (or H-1B) visa before you start.')},
+    'canada': {'residency': ('Residency through CaRMS', 'MBBS doctors and FMGs: Canadian PR or citizenship first, then the MCCQE (formerly Part I) and the NAC clinical exam, then the CaRMS match. Most posts carry a return-of-service contract.'),
                'gp': ('Practice-ready assessment (experienced family doctors)', 'For doctors with family-medicine training and independent practice: a provincial programme assesses you on the job. Not for MBBS-only doctors.'),
-               'specialist': ('Specialist (Indian MD / MS / DNB)', 'Royal College Practice Eligibility Route: assessment of your training and practice, then the Royal College exam and a provincial licence.')},
-    'germany': {'kp': ('Knowledge exam (Kenntnisprüfung)', 'The standard way since 1 Nov 2026: German to C1 (medical), then the oral-practical knowledge exam and the Approbation.'),
+               'specialist': ('Specialist (Indian MD / MS / DNB)', 'Royal College Practice Eligibility Route: the Royal College assesses your training, you pass its specialty exam, then a provincial licence and 2 years of supervised practice in Canada lead to certification.')},
+    'germany': {'kp': ('Knowledge exam (Kenntnisprüfung)', 'The standard way since 1 Nov 2026 for every non-EU doctor, including Indian MD / MS / DNB holders: German B2 plus medical German C1 (Fachsprachprüfung), then the oral-practical knowledge exam and the Approbation. Specialist recognition comes later, through the medical chamber.'),
                 'review': ('Document review (Gleichwertigkeitsprüfung)', 'You ask in writing (within 4 weeks of applying) for your training to be compared on paper; if gaps are found you still sit the knowledge exam.')},
 }
 # currency the country's fees are in; USD fees are converted only where the currency is officially pegged
@@ -336,7 +336,7 @@ def reading_order(meta, regs):
 
 def _save_order(conn, country, intro, steps, by, admin, style=None):
     """Upsert the '_order' row. An import never overwrites an order the team edited in admin."""
-    data = json.dumps({'order_intro': (intro or '').strip()[:400], 'steps': steps or [], 'order_style': _style(style)},
+    data = json.dumps({'order_intro': (intro or '').strip()[:600], 'steps': steps or [], 'order_style': _style(style)},
                       ensure_ascii=False)
     conn.execute("INSERT INTO pg_pathway_regulators (country, code, sort_order, data, admin_edited, updated_by) "
                  "VALUES (?, '_order', 0, ?, ?, ?) ON CONFLICT (country, code) DO UPDATE SET data = EXCLUDED.data, "
@@ -414,7 +414,7 @@ def _cost_total(stages, reg, country='uae'):
         return {'currency': cur0, 'amount': round(aed), 'usd': round(usd) or None, 'inr': round(inr), 'items': lines,
                 'note': 'Approximate official fees you pay yourself to get registered: application, exam and '
                         'verification fees with a published price. Not included: anything your employer pays, visa '
-                        'costs, optional items and yearly renewal.' + peg}
+                        'costs, optional items, English test fees (shown in their own step) and yearly renewal.' + peg}
     return {'aed': round(aed), 'currency': 'AED', 'amount': round(aed), 'inr': round(inr), 'items': lines,
             'note': 'Approximate official fees you pay to get licensed: application, exam and Good Standing. Not included: '
                     'DataFlow verification (no official price list), the licence fee (applied for by the hiring '
