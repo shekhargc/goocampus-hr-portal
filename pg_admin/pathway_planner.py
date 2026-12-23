@@ -296,10 +296,16 @@ def regulators(conn, country, admin=False):
 
 
 ORDER_TABS = ('moving', 'residency', 'gcc')       # website tab ids that are not regulator codes
+ORDER_STYLES = ('sequence', 'choose')             # sequence = numbered steps; choose = pick one (emirate/Land/province)
+
+
+def _style(v):
+    v = str(v or '').strip().lower()
+    return v if v in ORDER_STYLES else None
 
 
 def reading_order(meta, regs):
-    """'_order' row → (order_intro or None, steps or None). Steps naming a hidden/unknown regulator are dropped;
+    """'_order' row → (order_intro or None, steps or None, order_style or None). Steps naming a hidden/unknown regulator are dropped;
     the website keeps any tab not listed in its current place after the listed ones."""
     o = meta.get('__order') or {}
     intro = str(o.get('order_intro') or '').strip() or None
@@ -313,12 +319,13 @@ def reading_order(meta, regs):
             continue
         steps.append({'id': sid, 'label': str(s.get('label') or '').strip()[:80],
                       'role': str(s.get('role') or '').strip()[:160]})
-    return intro, (steps or None)
+    return intro, (steps or None), _style(o.get('order_style'))
 
 
-def _save_order(conn, country, intro, steps, by, admin):
+def _save_order(conn, country, intro, steps, by, admin, style=None):
     """Upsert the '_order' row. An import never overwrites an order the team edited in admin."""
-    data = json.dumps({'order_intro': (intro or '').strip()[:400], 'steps': steps or []}, ensure_ascii=False)
+    data = json.dumps({'order_intro': (intro or '').strip()[:400], 'steps': steps or [], 'order_style': _style(style)},
+                      ensure_ascii=False)
     conn.execute("INSERT INTO pg_pathway_regulators (country, code, sort_order, data, admin_edited, updated_by) "
                  "VALUES (?, '_order', 0, ?, ?, ?) ON CONFLICT (country, code) DO UPDATE SET data = EXCLUDED.data, "
                  "admin_edited = EXCLUDED.admin_edited OR pg_pathway_regulators.admin_edited, "
@@ -856,8 +863,9 @@ def api_regulators():
         if err:
             return err
         regs, meta = regulators(conn, country)
-        intro, steps = reading_order(meta, regs)
+        intro, steps, style = reading_order(meta, regs)
         return jsonify({'ok': True, 'country': country, 'regulators': regs, 'order_intro': intro, 'steps': steps,
+                        'order_style': style,
                         'verified_on': meta.get('verified_on'), 'residency': meta.get('residency') or {},
                         'gcc_note': meta.get('gcc_note') or [], 'within_uae': meta.get('within_uae') or [],
                         'gcc_summary': meta.get('gcc_summary') or '', 'gcc_wide': meta.get('gcc_wide') or {}})
@@ -917,7 +925,7 @@ def _parse_steps(raw):
 
 
 def api_regulators_order_import():
-    """POST /api/pg/pathway/regulators/order {country, order_intro, steps:[{id, label, role}]} (X-News-Key).
+    """POST /api/pg/pathway/regulators/order {country, order_intro, order_style, steps:[{id, label, role}]} (X-News-Key).
     Touches only the '_order' row; an order the team edited in admin is never overwritten."""
     from pg_admin.routes.api_news_ingest import _ok
     if not _ok():
@@ -932,11 +940,12 @@ def api_regulators_order_import():
         ensure(conn)
         _save_order(conn, country, str(d.get('order_intro') or ''),
                     [{'id': str(x['id']).strip().lower()[:40], 'label': str(x.get('label') or '')[:80],
-                      'role': str(x.get('role') or '')[:160]} for x in steps], 'import', admin=False)
+                      'role': str(x.get('role') or '')[:160]} for x in steps], 'import', admin=False,
+                    style=d.get('order_style'))
         conn.commit()
         regs, meta = regulators(conn, country)
-        intro, out = reading_order(meta, regs)
-        return jsonify({'ok': True, 'country': country, 'order_intro': intro, 'steps': out,
+        intro, out, style = reading_order(meta, regs)
+        return jsonify({'ok': True, 'country': country, 'order_intro': intro, 'steps': out, 'order_style': style,
                         'admin_edited': bool((meta.get('__order') or {}).get('admin_edited'))})
     except Exception as e:
         try: conn.rollback()
@@ -1191,7 +1200,7 @@ def admin_save_reg_order():
     try:
         ensure(conn)
         _save_order(conn, country, f.get('order_intro') or '', _parse_steps(f.get('steps')),
-                    a.get('name') or 'admin', admin=True)
+                    a.get('name') or 'admin', admin=True, style=f.get('order_style'))
         conn.commit()
         flash('Reading order saved.', 'success')
     finally:
