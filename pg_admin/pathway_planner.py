@@ -296,7 +296,20 @@ def regulators(conn, country, admin=False):
 
 
 ORDER_TABS = ('moving', 'residency', 'gcc')       # website tab ids that are not regulator codes
-ORDER_STYLES = ('sequence', 'choose')             # sequence = numbered steps; choose = pick one (emirate/Land/province)
+# sequence = numbered steps; choose = pick one (emirate); mixed = numbered steps where a run of kind 'option' steps
+# (same 'group' heading) is ONE numbered "pick one" step, and kind 'extra' goes under "Also good to know"
+ORDER_STYLES = ('sequence', 'choose', 'mixed')
+STEP_KINDS = ('step', 'option', 'extra')
+
+
+def _step(sid, label, role, kind=None, group=None):
+    out = {'id': sid, 'label': str(label or '').strip()[:80], 'role': str(role or '').strip()[:160]}
+    k = str(kind or '').strip().lower()
+    if k in STEP_KINDS:
+        out['kind'] = k
+    if str(group or '').strip():
+        out['group'] = str(group).strip()[:120]
+    return out
 
 
 def _style(v):
@@ -317,8 +330,7 @@ def reading_order(meta, regs):
         sid = str(s.get('id') or '').strip().lower()
         if not sid or (sid not in codes and sid not in ORDER_TABS) or any(x['id'] == sid for x in steps):
             continue
-        steps.append({'id': sid, 'label': str(s.get('label') or '').strip()[:80],
-                      'role': str(s.get('role') or '').strip()[:160]})
+        steps.append(_step(sid, s.get('label'), s.get('role'), s.get('kind'), s.get('group')))
     return intro, (steps or None), _style(o.get('order_style'))
 
 
@@ -914,13 +926,13 @@ def api_regulators_import():
 
 
 def _parse_steps(raw):
-    """Admin textarea → steps: one line each, 'id | label | role'."""
+    """Admin textarea → steps: one line each, 'id | label | role | kind | group' (kind/group optional)."""
     out = []
     for line in (raw or '').splitlines():
         parts = [x.strip() for x in line.split('|')]
         if parts and parts[0]:
-            out.append({'id': parts[0].lower()[:40], 'label': (parts[1] if len(parts) > 1 else '')[:80],
-                        'role': ' | '.join(parts[2:])[:160] if len(parts) > 2 else ''})
+            p = parts + [''] * 5
+            out.append(_step(p[0].lower()[:40], p[1], p[2], p[3], p[4]))
     return out
 
 
@@ -939,8 +951,8 @@ def api_regulators_order_import():
     try:
         ensure(conn)
         _save_order(conn, country, str(d.get('order_intro') or ''),
-                    [{'id': str(x['id']).strip().lower()[:40], 'label': str(x.get('label') or '')[:80],
-                      'role': str(x.get('role') or '')[:160]} for x in steps], 'import', admin=False,
+                    [_step(str(x['id']).strip().lower()[:40], x.get('label'), x.get('role'), x.get('kind'),
+                           x.get('group')) for x in steps], 'import', admin=False,
                     style=d.get('order_style'))
         conn.commit()
         regs, meta = regulators(conn, country)
