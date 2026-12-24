@@ -66,6 +66,10 @@ BUNDLE_ALL7 = {'title': 'All 7 pathway guides (UAE, Saudi Arabia, Australia, Qat
                'bundle_codes': 'uae,saudi,australia,qatar,germany,canada,usmle', 'price': 5083.90}
 FREE_BOOKS_DEFAULT = 'india'          # whole guide free to every doctor who can see the dashboard (pg_kv ebooks_free_books)
 FREE_CHAPTERS_DEFAULT = '1'           # chapters 0..N free in every guide = the free sample (pg_kv ebooks_free_chapters)
+# founder 2026-12-24: India pathway hidden inside International (doctors already have the India NEET-PG dashboard; the
+# common Portfolio covers India). Hidden = not listed, not public, not readable, not sold — for pilots too. Setting
+# pg_kv ebooks_hidden_books to '' brings it back; no admin data is changed.
+HIDDEN_BOOKS_DEFAULT = 'india'
 
 
 def ensure(conn):
@@ -236,6 +240,15 @@ def free_settings(conn):
     return books, n
 
 
+def hidden_books(conn):
+    """Book codes hidden from International everywhere (pg_kv ebooks_hidden_books, default 'india'). Cached 30 s."""
+    if _GATE.get('hb_at') and time.time() - _GATE['hb_at'] < 30:
+        return _GATE['hb']
+    hb = {c.strip() for c in re.split(r'[\s,;]+', _kv(conn, 'ebooks_hidden_books', HIDDEN_BOOKS_DEFAULT)) if c.strip()}
+    _GATE.update(hb_at=time.time(), hb=hb)
+    return hb
+
+
 def paywall_on(conn):
     """Paid locks on the shared tools (founder 2026-12-22): 'on' → the full CV + full conference list need ANY bought
     guide (one ₹999 purchase unlocks them for every country); 'off' (default) → everything stays open as today.
@@ -328,6 +341,8 @@ def api_list():
         books = [dict(r) for r in conn.execute(
             "SELECT * FROM pg_ebooks b WHERE is_active OR (? AND (is_bundle OR EXISTS (SELECT 1 FROM pg_ebook_chapters c "
             "WHERE c.ebook_code = b.code))) ORDER BY sort_order, id", (bool(is_pilot),)).fetchall()]
+        hidden = hidden_books(conn)
+        books = [b for b in books if b['code'] not in hidden]
         chs = {}
         for r in conn.execute("SELECT ebook_code, chapter_no, title, page_count, summary, service_tag, is_step "
                               "FROM pg_ebook_chapters ORDER BY ebook_code, chapter_no").fetchall():
@@ -420,6 +435,8 @@ def api_public():
         free_books, free_n = free_settings(conn)
         books = [dict(r) for r in conn.execute("SELECT * FROM pg_ebooks WHERE is_active OR ? ORDER BY sort_order, id",
                                                (preview,)).fetchall()]
+        hidden = hidden_books(conn)
+        books = [b for b in books if b['code'] not in hidden]
         chs = {}
         for r in conn.execute("SELECT ebook_code, chapter_no, title, page_count FROM pg_ebook_chapters "
                               "ORDER BY ebook_code, chapter_no").fetchall():
@@ -467,7 +484,7 @@ def api_create_order():
             return err
         enabled, is_pilot = gate(conn, u)
         book = _book(conn, code)
-        if not enabled or not book or not (book['is_active'] or is_pilot):
+        if not enabled or not book or not (book['is_active'] or is_pilot) or code in hidden_books(conn):
             return jsonify({'ok': False, 'error': 'not_found'}), 404
         if code in free_settings(conn)[0] and not book['is_bundle']:
             return jsonify({'ok': False, 'error': 'free_book'}), 400
@@ -609,7 +626,7 @@ def api_page():
         if not gate(conn, u)[0]:
             return jsonify({'ok': False, 'error': 'not_found'}), 404
         bk = _book(conn, code)
-        if not bk or not (bk['is_active'] or gate(conn, u)[1]):
+        if not bk or not (bk['is_active'] or gate(conn, u)[1]) or code in hidden_books(conn):
             return jsonify({'ok': False, 'error': 'not_found'}), 404
         if not can_read(conn, u['id'], code, ch):
             return jsonify({'ok': False, 'error': 'not_owned'}), 403
