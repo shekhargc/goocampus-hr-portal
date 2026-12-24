@@ -11,6 +11,7 @@ Tables: pg_pathway_stages, pg_pathway_profile, pg_pathway_progress.
 """
 import json
 import logging
+import re
 
 from flask import request, jsonify
 
@@ -29,7 +30,7 @@ DEFAULT_PHASES = [('uae', 1, 'Decide & prepare'), ('uae', 2, 'Verify & get licen
                   ('uae', 3, 'Job & employer'), ('uae', 4, 'Visa & arrival')]
 DEFAULT_JOURNEY = [  # from the printed "Your Journey to the GCC" brochure (founder 2026-11-19)
     ('uae', 1, 'Foundation & Preparation', 'Enrolment & document checklist review'),
-    ('uae', 2, 'Exam Mastery & Booking Guidance', 'Live Prometric training'),
+    ('uae', 2, 'Exam Mastery & Booking Guidance', 'Live exam training (Prometric for DHA / MOHAP / SHA; Pearson VUE for DoH)'),
     ('uae', 3, 'Document Processing', 'DataFlow submission & verification tracking'),
     ('uae', 4, 'Licensing Applications', 'DHA / DoH / MOHAP / SHA applications filed & monitored'),
     ('uae', 5, 'Job Market Preparation', 'CV and profile optimisation'),
@@ -51,7 +52,7 @@ TARGETS = {'uae': [('dubai', 'Dubai', 'dha'), ('abu_dhabi', 'Abu Dhabi (incl. Al
 ROUTE_INFO = {
     'uae': {'gp': ('General practitioner (MBBS)', 'MBBS + internship, then at least 2 years of clinical experience after internship.'),
             'specialist': ('Specialist (Indian MD / MS / DNB / DM / MCh)', 'Indian MD / MS / DNB: at least 3 years of experience after your PG. DM / MCh / DrNB / FNB: no post-PG experience needed if recent. Consultant is only open with DM / MCh (5 years after MD/MS, or 4 after DM/MCh), not with MD / MS / DNB alone.'),
-            'residency': ('Residency training in the UAE', 'For recent graduates: sit the EMREE (in Al Ain, UAE), then apply to DoH Abu Dhabi (graduated within 5 years, under 30 on 1 September, EMREE 70+, IELTS 6) or Dubai Health / MBRU (EMREE or SMLE, plus Casper). Some programmes are for UAE nationals only.')},
+            'residency': ('Residency training in the UAE', 'For recent graduates: sit the EMREE (in Al Ain, UAE; AED 1,000), then apply to DoH Abu Dhabi (graduated within 5 years, under 30 on 1 September, EMREE 70+, IELTS 6) or Dubai Health / MBRU (EMREE or SMLE, plus Casper). Some programmes are for UAE nationals only.')},
     # 2026-12-08, official sources (SCFHS / AMC / Medical Board) — research files in ~/goocampus-intl-backups/
     'saudi': {'gp': ('General practitioner (MBBS)', 'MBBS + internship, then at least 12 months of clinical experience: SCFHS counts an internship only if it was a full year inside Saudi Arabia, so plan on 12 months of work after your Indian internship (confirm in your Mumaris file). You sit the Saudi Medical Licensure Exam (SMLE).'),
               'specialist': ('Specialist (Indian MD / MS / DNB)', 'SCFHS classifies your PG degree: usually as Registrar, after 2 years of experience after PG and a written assessment.')},
@@ -79,7 +80,8 @@ ACADEMIC_COLS = (('mbbs_from', "TEXT DEFAULT ''"), ('mbbs_country', "TEXT DEFAUL
 # overall "when do you want to be working there?" (founder 2026-11-19: one target at the start, not per step)
 TIMELINES = [('6m', 'Within 6 months', 6), ('1y', 'In about 1 year', 12), ('18m', 'In about 1½ years', 18),
              ('2y', 'In about 2 years', 24), ('3y', 'In 3 years or more', 36), ('unsure', 'Not sure yet', None)]
-# experience the route needs before applying (UAE PQR: GP 2 years after internship; Indian MD/MS/DNB 3 years after PG)
+# experience the route needs before applying (UAE PQR: GP 2 years after internship; Indian MD/MS/DNB 3 years after PG;
+# Indian DM / MCh / DrNB / FNB are Tier 2 = no post-PG experience → _req_exp gives 0 when Education holds one)
 REQ_EXP_YEARS = {'gp': 2, 'specialist': 3, 'residency': 0}
 COUNTRY_REQ_EXP = {'uae': REQ_EXP_YEARS,
                    'saudi': {'gp': 1, 'specialist': 2},       # SCFHS: GP 12 months' experience; Registrar 2 yrs post-PG
@@ -213,23 +215,48 @@ def _jd(v):
         return {}
 
 
-def _req_exp(country, route):
+SUPERSPEC_EXEMPT = {('uae', 'specialist')}   # audit 2026-12-24: PQR table 5, Tier 2 needs no experience
+
+
+def _is_superspec(deg):
+    s = str(deg or '').upper().replace('.', '')            # 'D.M.' → DM, 'M.Ch. (Neuro)' → MCH (NEURO), 'DrNB' → DRNB
+    return bool(re.match(r'\s*(DM|MCH|DRNB|FNB)\b', s)) or re.sub(r'[^A-Z]', '', s) in ('DM', 'MCH', 'DRNB', 'FNB')
+
+
+def _has_superspec(conn, user_id):
+    """Any DM / MCh / DrNB / FNB in Portfolio → Education (not 'DMRD' etc.)."""
+    try:
+        for r in conn.execute("SELECT data FROM pg_portfolio WHERE user_id = ? AND section = 'education' AND deleted_at IS NULL",
+                              (user_id,)).fetchall():
+            d = r['data'] if isinstance(r['data'], dict) else json.loads(r['data'] or '{}')
+            if isinstance(d, dict) and _is_superspec(d.get('degree')):
+                return True
+    except Exception:
+        try: conn.rollback()
+        except Exception: pass
+    return False
+
+
+def _req_exp(country, route, superspec=False):
+    if superspec and (country, route) in SUPERSPEC_EXEMPT:
+        return 0
     return COUNTRY_REQ_EXP.get(country, {}).get(route, 0)
 
 
-def _estimate(stages, prof, route, country='uae'):
+def _estimate(stages, prof, route, country='uae', superspec=False):
     """Months to start working from where the doctor is now: the still-open stages' typical durations (critical-path
     increments) plus any experience the route still needs. Approximate by design."""
     rem = [s for s in stages if s['status'] not in ('done', 'na')]
     lo = sum(float(s['duration'].get('min') or 0) for s in rem)
     hi = sum(float(s['duration'].get('max') or 0) for s in rem)
     exp = float((prof or {}).get('experience_years') or 0)
-    gap = max(0.0, _req_exp(country, route) - exp) * 12
+    need = _req_exp(country, route, superspec)
+    gap = max(0.0, need - exp) * 12
     # documents / verification can run during the last months of experience, so the gap and the steps overlap a little
     mn = max(gap, lo) if gap else lo
     mx = (gap + hi) if gap else hi
     return {'months_min': round(mn), 'months_max': round(max(mx, mn)), 'experience_gap_months': round(gap),
-            'experience_needed_years': _req_exp(country, route), 'remaining_steps': len(rem),
+            'experience_needed_years': need, 'remaining_steps': len(rem),
             'note': 'Approximate: typical durations of the steps you still have (official processing times where '
                     'published, otherwise GooCampus estimates) plus any experience your route still needs.'}
 
@@ -563,7 +590,8 @@ def plan(conn, user_id, country):
     counted = [s for s in stages if s['status'] != 'na']
     done = sum(1 for s in counted if s['status'] == 'done')
     nxt = next((s for s in stages if s['status'] in ('todo', 'doing')), None)
-    est = _estimate(stages, prof, route, country)
+    est = _estimate(stages, prof, route, country,
+                    (country, route) in SUPERSPEC_EXEMPT and _has_superspec(conn, user_id))
     tl = next(({'code': c, 'label': l, 'months': m} for c, l, m in TIMELINES if c == (prof or {}).get('target_timeline')),
               None)
     declared = _jl((prof or {}).get('docs_ready'))
@@ -979,7 +1007,8 @@ def api_import():
     d = request.get_json(silent=True) or {}
     country = str(d.get('country') or '').strip().lower()
     stages = d.get('stages') or []
-    if not country or not stages:
+    jrep = [j for j in (d.get('journey_replace') or []) if isinstance(j, dict) and j.get('step_no') and j.get('title')]
+    if not country or not (stages or jrep):
         return jsonify({'ok': False, 'error': 'need country + stages'}), 400
     conn = get_db()
     try:
@@ -1038,8 +1067,18 @@ def api_import():
                 conn.execute("INSERT INTO pg_pathway_journey (country, step_no, title, detail) VALUES (?, ?, ?, ?) "
                              "ON CONFLICT (country, step_no) DO NOTHING",
                              (country, int(j['step_no']), str(j['title'])[:200], str(j.get('detail') or '')[:600]))
+        # journey_replace (audit 2026-12-24): correct a journey line ONLY if it still reads exactly what we loaded
+        # (old_title + old_detail) — a line the team changed in admin is left alone. Reports which lines changed.
+        jdone = []
+        for j in jrep:
+            cur = conn.execute("UPDATE pg_pathway_journey SET title = ?, detail = ? WHERE country = ? AND step_no = ? "
+                               "AND title = ? AND detail = ?",
+                               (str(j['title'])[:200], str(j.get('detail') or '')[:600], country, int(j['step_no']),
+                                str(j.get('old_title') or ''), str(j.get('old_detail') or '')))
+            if getattr(getattr(cur, 'cursor', None), 'rowcount', 0):
+                jdone.append(int(j['step_no']))
         conn.commit()
-        return jsonify({'ok': True, 'country': country, 'stages': n})
+        return jsonify({'ok': True, 'country': country, 'stages': n, 'journey_replaced': jdone})
     except Exception as e:
         try: conn.rollback()
         except Exception: pass
