@@ -165,6 +165,82 @@ PORTFOLIO += [
         {'key': 'note', 'label': 'Notes', 'type': 'textarea'}]},
 ]
 GROUPS = [('core', 'My portfolio'), ('pg_residency', 'PG residency'), ('international', 'International applications')]
+# founder 2026-12-24: the Portfolio should explain itself instead of opening as empty forms — an overview (what a
+# portfolio is, why a PG candidate keeps one, how the CV builds itself) + per section: what it is, why it matters, an
+# example, and whether it is a "start here" section. Served with the blueprint; the website renders it.
+OVERVIEW = {
+    'title': 'Your medical portfolio',
+    'intro': 'One place for everything you do as a doctor: degrees, postings, exams, thesis, presentations, '
+             'conferences and courses. Add things as they happen, and your CV builds itself from them.',
+    'why': ['Every job, fellowship, PG exit interview and licence application abroad asks for the same proof: what '
+            'you studied, where you worked, what you did and who can vouch for you.',
+            'Doctors who record things as they happen have a complete CV ready in minutes; doctors who wait spend '
+            'weeks hunting for dates, certificates and logbook numbers.',
+            'During PG it tracks your thesis, postings, presentations, teaching and CME, so nothing is forgotten by '
+            'final year.',
+            'The same portfolio works for India and abroad: if you later choose the UAE, UK, Australia or another '
+            'country, your CV and documents are already here.'],
+    'how': ['Pick a section and add one entry. Start with Education and Clinical experience.',
+            'Keep adding as things happen: a new posting, a conference, a course, a presentation.',
+            'Open My CV: it is built from your entries, newest first, ready to download.'],
+    'groups': {'core': 'For every doctor.',
+               'pg_residency': 'For doctors doing PG (MD / MS / DNB): thesis, postings, presentations and teaching.',
+               'international': 'For doctors applying abroad: referees and document verification.'},
+}
+SECTION_GUIDE = {
+    'education': ('Your MBBS and any PG degree, diploma or fellowship, with college and years.',
+                  'The first thing every employer, regulator and fellowship checks.',
+                  'MBBS, Government Medical College, 2016-2021', True),
+    'experience': ('Every job and posting after MBBS: role, department, hospital and dates.',
+                   'Experience decides which licence or job you qualify for, and gaps need explaining.',
+                   'Junior Resident, General Medicine, District Hospital, Jan 2023 - Dec 2023', True),
+    'licences': ('Your medical council registrations and any licence from another country.',
+                 'Proof that you are allowed to practise; asked for in every application.',
+                 'State Medical Council, permanent registration', True),
+    'exams': ('NEET PG and any other exam or English test you have taken, with scores.',
+              'Licensing bodies and programmes ask for exact scores and dates; English tests expire.',
+              'NEET PG 2026, rank 12,345; IELTS Academic 7.5', False),
+    'publications': ('Papers, case reports and research you have authored.',
+                     'Publications set you apart for PG seats, jobs and fellowships.',
+                     'Case report in a national journal, 2025, 2nd author', False),
+    'conferences': ('Conferences and CMEs you attended or presented at, with CPD points.',
+                    'Shows you keep learning; CPD points count towards renewals in many countries.',
+                    'National conference of your speciality, poster presentation', False),
+    'courses': ('Certified courses such as BLS, ACLS, PALS or ATLS.',
+                'Many jobs need valid BLS / ACLS; note the expiry so you renew in time.',
+                'ACLS, American Heart Association, valid until 2027', False),
+    'skills': ('Procedures and clinical skills, with roughly how many you have done.',
+               'Employers and supervisors look for hands-on numbers, not just titles.',
+               'Central line insertion, independent, about 40', False),
+    'languages': ('Languages you speak, and how well.',
+                  'Patient communication matters, especially for jobs abroad.',
+                  'English (fluent), Hindi (fluent), Kannada (conversational)', False),
+    'awards': ('Prizes, medals, scholarships and distinctions.',
+               'A quick way to stand out on a CV.',
+               'Gold medal in Pharmacology, 2018', False),
+    'thesis': ('Your PG thesis: title, guide, department and where it stands.',
+               'A required part of MD / MS / DNB; tracking it keeps submission on time.',
+               'Outcomes of early mobilisation after laparotomy, guide Dr. A, submitted', True),
+    'rotations': ('Your PG postings: department or unit, hospital and dates.',
+                  'Builds the training record that exit exams, jobs and fellowships ask for.',
+                  'Emergency Medicine posting, 3 months', True),
+    'presentations': ('Seminars, journal clubs and case presentations during PG.',
+                      'Departments track these; they also show academic work on your CV.',
+                      'Journal club on sepsis guidelines, March 2026', False),
+    'teaching': ('Classes and sessions you taught to students, interns or nurses.',
+                 'Teaching experience counts for senior residency and faculty posts.',
+                 'Taught ECG basics to final-year MBBS students', False),
+    'referees': ('Senior doctors who can give you a reference.',
+                 'Almost every job abroad asks for 2-3 referees; ask them early.',
+                 'Dr. B, Professor of Medicine, your unit head during PG', True),
+    'verification': ('Where your documents have been verified (DataFlow, EPIC, others) and the status.',
+                     'Verification takes weeks; keeping the reference numbers saves repeat work.',
+                     'DataFlow for DHA, case number, completed', False),
+}
+for _s in PORTFOLIO:
+    _g = SECTION_GUIDE.get(_s['key'])
+    if _g:
+        _s.update(about=_g[0], why=_g[1], example=_g[2], start_here=_g[3])
 _SECTIONS = {s['key']: s for s in PORTFOLIO}
 CONF_STATUSES = ('interested', 'attending', 'attended')
 
@@ -314,7 +390,8 @@ def _has_seat(conn, u):
 
 def api_goals():
     """GET/POST /api/pg/my/goals (X-PG-Key + doctor token; every doctor, NOT behind the International gate).
-    POST {goals:[neet_pg|india_pg|international|undecided], countries:[uae,…]} or {skip:true}.
+    POST {goals:[neet_pg|india_pg|international|undecided], countries:[uae,…], note?} or {skip:true} (a skip counts
+    as answered: asked=true, skipped=true — not asked again; editable from Settings).
     → {goals, countries, asked, skipped, home:{page: neet_pg|portfolio|international|home, country?}, has_seat,
        suggest ('india_pg' for a doctor matched to a seat who has not ticked it), portfolio_open, international_open}.
     Also keeps the older pg_career_plan.plan / countries in step, so existing pages read the same answer."""
@@ -341,6 +418,9 @@ def api_goals():
                 conn.execute("INSERT INTO pg_career_plan (user_id, plan, countries) VALUES (?, ?, ?) ON CONFLICT (user_id) "
                              "DO UPDATE SET plan = EXCLUDED.plan, countries = EXCLUDED.countries, updated_at = CURRENT_TIMESTAMP",
                              (u['id'], _plan_from_goals(goals), json.dumps(cs)))
+                if str(d.get('note') or '').strip():   # e.g. "entry: international-login; utm_source=…" (website)
+                    conn.execute("UPDATE pg_career_plan SET note = ? WHERE user_id = ?",
+                                 (str(d['note']).strip()[:500], u['id']))
             conn.commit()
         r = conn.execute("SELECT * FROM pg_doctor_goals WHERE user_id = ?", (u['id'],)).fetchone()
         goals = json.loads(r['goals'] or '[]') if r else []
@@ -557,9 +637,14 @@ def _groups(conn, uid, items):
     mine = {r['grp']: r['is_on'] for r in conn.execute(
         "SELECT grp, is_on FROM pg_portfolio_groups WHERE user_id = ?", (uid,)).fetchall()}
     has = {g: any(items.get(s['key']) for s in PORTFOLIO if s['group'] == g) for g, _l in GROUPS}
-    intl = False
+    intl, goals = False, []
     try:
         intl = bool(conn.execute("SELECT 1 FROM pg_pathway_profile WHERE user_id = ? LIMIT 1", (uid,)).fetchone())
+    except Exception:
+        conn.rollback()
+    try:                                  # the after-login answer (2026-12-24) also switches the matching group on
+        r = conn.execute("SELECT goals FROM pg_doctor_goals WHERE user_id = ?", (uid,)).fetchone()
+        goals = json.loads(r['goals'] or '[]') if r else []
     except Exception:
         conn.rollback()
     out = []
@@ -568,11 +653,36 @@ def _groups(conn, uid, items):
             out.append({'code': g, 'label': label, 'on': True, 'why': 'always'}); continue
         if g in mine:
             out.append({'code': g, 'label': label, 'on': bool(mine[g]), 'why': 'your choice'}); continue
-        auto = has[g] or (g == 'international' and intl)
-        why = ('you have entries here' if has[g] else 'you started an international pathway') if auto else \
+        said = (g == 'pg_residency' and 'india_pg' in goals) or (g == 'international' and 'international' in goals)
+        auto = has[g] or (g == 'international' and intl) or said
+        why = ('you have entries here' if has[g] else 'you chose this after login' if said
+               else 'you started an international pathway') if auto else \
             ('turn on once you have a PG seat' if g == 'pg_residency' else 'turn on when you plan to work abroad')
         out.append({'code': g, 'label': label, 'on': auto, 'why': why})
     return out
+
+
+def _progress(items, groups):
+    """How full the portfolio is (sections in the groups that are on) + the next section to fill ("start here"
+    sections first) + whether the CV has its basics (education and experience or a registration)."""
+    on = {g['code'] for g in groups if g['on']}
+    secs = [s for s in PORTFOLIO if s['group'] in on]
+    filled = [s['key'] for s in secs if items.get(s['key'])]
+    empty = [s for s in secs if not items.get(s['key'])]
+    nxt = next((s for s in empty if s.get('start_here')), empty[0] if empty else None)
+    per = {g: {'sections': sum(1 for s in secs if s['group'] == g),
+               'filled': sum(1 for s in secs if s['group'] == g and s['key'] in filled)} for g in on}
+    return {'filled_sections': len(filled), 'total_sections': len(secs),
+            'percent': round(100 * len(filled) / len(secs)) if secs else 0,
+            'entries': sum(len(items.get(s['key']) or []) for s in secs), 'groups': per,
+            'next': {'key': nxt['key'], 'label': nxt['label'], 'about': nxt.get('about', '')} if nxt else None,
+            'cv_ready': bool(items.get('education')) and bool(items.get('experience') or items.get('licences'))}
+
+
+def _portfolio_out(conn, uid, items):
+    groups = _groups(conn, uid, items)
+    return jsonify({'ok': True, 'sections': PORTFOLIO, 'groups': groups, 'items': items, 'overview': OVERVIEW,
+                    'progress': _progress(items, groups)})
 
 
 def api_portfolio_groups():
@@ -586,7 +696,7 @@ def api_portfolio_groups():
                      "DO UPDATE SET is_on = EXCLUDED.is_on, updated_at = CURRENT_TIMESTAMP", (u['id'], g, bool(d.get('on'))))
         conn.commit()
         items = _items(conn, u['id'])
-        return jsonify({'ok': True, 'sections': PORTFOLIO, 'groups': _groups(conn, u['id'], items), 'items': items})
+        return _portfolio_out(conn, u['id'], items)
     return _run(go, _pf_gated)
 
 
@@ -617,7 +727,7 @@ def api_portfolio():
                              (u['id'], sec, json.dumps(clean), so))
             conn.commit()
         items = _items(conn, u['id'])
-        return jsonify({'ok': True, 'sections': PORTFOLIO, 'groups': _groups(conn, u['id'], items), 'items': items})
+        return _portfolio_out(conn, u['id'], items)
     return _run(go, _pf_gated)
 
 
