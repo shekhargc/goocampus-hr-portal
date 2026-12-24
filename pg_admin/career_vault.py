@@ -30,7 +30,11 @@ logger = logging.getLogger(__name__)
 _READY = {'done': False}
 
 PLANS = {'neet_pg': 'NEET-PG in India', 'international': 'Work or train abroad',
-         'both': 'Both: NEET-PG and abroad', 'undecided': 'Not sure yet'}
+         'both': 'Both: NEET-PG and abroad', 'india_pg': 'Doing my PG in India', 'undecided': 'Not sure yet'}
+# "What are you working on?" — asked once right after the OTP login, before the dashboard (founder 2026-12-24); a doctor
+# may tick several. It decides which dashboard opens first; the Portfolio is common to all of them.
+GOALS = {'neet_pg': 'NEET PG counselling', 'india_pg': 'Doing my PG in India',
+         'international': 'Work or train abroad', 'undecided': 'Not sure yet'}
 COUNTRIES = {'uae': 'UAE', 'saudi': 'Saudi Arabia', 'australia': 'Australia', 'uk': 'United Kingdom',
              'qatar': 'Qatar', 'germany': 'Germany', 'canada': 'Canada', 'usmle': 'USA (USMLE)', 'oman': 'Oman', 'other': 'Other'}
 
@@ -192,6 +196,9 @@ def ensure(conn):
     conn.execute('''CREATE TABLE IF NOT EXISTS pg_conference_saves (
         user_id INTEGER NOT NULL, conference_id INTEGER NOT NULL, status TEXT DEFAULT 'interested',
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id, conference_id))''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS pg_doctor_goals (
+        user_id INTEGER PRIMARY KEY, goals TEXT DEFAULT '[]', countries TEXT DEFAULT '[]', skipped BOOLEAN DEFAULT FALSE,
+        answered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
     conn.execute('''CREATE TABLE IF NOT EXISTS pg_portfolio_groups (
         user_id INTEGER NOT NULL, grp TEXT NOT NULL, is_on BOOLEAN NOT NULL DEFAULT TRUE,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (user_id, grp))''')
@@ -268,6 +275,92 @@ def api_plan():
                         'plan': r['plan'] if r else None, 'countries': json.loads(r['countries'] or '[]') if r else [],
                         'note': r['note'] if r else '', 'updated_at': _iso(r['updated_at']) if r else None})
     return _run(go)
+
+
+# ── "What are you working on?" (after the OTP login) ─────────────────────────
+def _plan_from_goals(goals):
+    intl = 'international' in goals
+    if intl and ('neet_pg' in goals or 'india_pg' in goals):
+        return 'both'
+    if intl:
+        return 'international'
+    if 'india_pg' in goals:
+        return 'india_pg'
+    return 'neet_pg' if 'neet_pg' in goals else 'undecided'
+
+
+def _home(goals, countries, intl_open, pf_open):
+    """Which dashboard opens first: counselling (time-critical) > PG portfolio > the first chosen country."""
+    if 'neet_pg' in goals:
+        return {'page': 'neet_pg'}
+    if 'india_pg' in goals and pf_open:
+        return {'page': 'portfolio'}
+    if 'international' in goals and intl_open:
+        return {'page': 'international', 'country': countries[0] if countries else None}
+    return {'page': 'home'}
+
+
+def _has_seat(conn, u):
+    """True when My Allotments matches this doctor to a seat (by rank) — used only for a gentle suggestion."""
+    try:
+        from pg_admin import allotments as AL
+        AL.ensure(conn)
+        return bool(AL.for_users(conn, [u], include_not_me=False).get(u['id']))
+    except Exception:
+        try: conn.rollback()
+        except Exception: pass
+        return False
+
+
+def api_goals():
+    """GET/POST /api/pg/my/goals (X-PG-Key + doctor token; every doctor, NOT behind the International gate).
+    POST {goals:[neet_pg|india_pg|international|undecided], countries:[uae,…]} or {skip:true}.
+    → {goals, countries, asked, skipped, home:{page: neet_pg|portfolio|international|home, country?}, has_seat,
+       suggest ('india_pg' for a doctor matched to a seat who has not ticked it), portfolio_open, international_open}.
+    Also keeps the older pg_career_plan.plan / countries in step, so existing pages read the same answer."""
+    from pg_admin import ebooks as EB
+    conn = get_db()
+    try:
+        ensure(conn)
+        u, err = EB._doctor(conn)
+        if err:
+            return err
+        if request.method == 'POST':
+            d = request.get_json(silent=True) or {}
+            if d.get('skip'):
+                conn.execute("INSERT INTO pg_doctor_goals (user_id, skipped) VALUES (?, TRUE) ON CONFLICT (user_id) DO "
+                             "UPDATE SET skipped = TRUE, updated_at = CURRENT_TIMESTAMP", (u['id'],))
+            else:
+                goals = [g for g in dict.fromkeys(d.get('goals') or []) if g in GOALS]
+                if not goals:
+                    return jsonify({'ok': False, 'error': 'pick_one'}), 400
+                cs = [c for c in dict.fromkeys(d.get('countries') or []) if c in COUNTRIES][:9]
+                conn.execute("INSERT INTO pg_doctor_goals (user_id, goals, countries, skipped) VALUES (?, ?, ?, FALSE) "
+                             "ON CONFLICT (user_id) DO UPDATE SET goals = EXCLUDED.goals, countries = EXCLUDED.countries, "
+                             "skipped = FALSE, updated_at = CURRENT_TIMESTAMP", (u['id'], json.dumps(goals), json.dumps(cs)))
+                conn.execute("INSERT INTO pg_career_plan (user_id, plan, countries) VALUES (?, ?, ?) ON CONFLICT (user_id) "
+                             "DO UPDATE SET plan = EXCLUDED.plan, countries = EXCLUDED.countries, updated_at = CURRENT_TIMESTAMP",
+                             (u['id'], _plan_from_goals(goals), json.dumps(cs)))
+            conn.commit()
+        r = conn.execute("SELECT * FROM pg_doctor_goals WHERE user_id = ?", (u['id'],)).fetchone()
+        goals = json.loads(r['goals'] or '[]') if r else []
+        cs = json.loads(r['countries'] or '[]') if r else []
+        intl_open, pf_open = bool(EB.gate(conn, u)[0]), bool(EB.portfolio_gate(conn, u))
+        seat = _has_seat(conn, u)
+        return jsonify({'ok': True, 'options': [{'code': k, 'label': v} for k, v in GOALS.items()],
+                        'countries_options': [{'code': k, 'label': v} for k, v in COUNTRIES.items()],
+                        'goals': goals, 'countries': cs, 'asked': bool(r), 'skipped': bool(r and r['skipped']),
+                        'home': _home(goals, cs, intl_open, pf_open), 'has_seat': seat,
+                        'suggest': 'india_pg' if seat and 'india_pg' not in goals else None,
+                        'portfolio_open': pf_open, 'international_open': intl_open,
+                        'updated_at': _iso(r['updated_at']) if r else None})
+    except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
+        logger.error("my goals: %s", e)
+        return jsonify({'ok': False, 'error': 'server_error'}), 500
+    finally:
+        conn.close()
 
 
 # ── My Documents ─────────────────────────────────────────────────────────────
@@ -755,6 +848,7 @@ def api_conferences_import():
 def register(app):
     from core.auth import login_required
     app.add_url_rule('/api/pg/career/plan', 'api_pg_career_plan', api_plan, methods=['GET', 'POST'])
+    app.add_url_rule('/api/pg/my/goals', 'api_pg_my_goals', api_goals, methods=['GET', 'POST'])
     app.add_url_rule('/api/pg/my/documents', 'api_pg_my_documents', api_documents, methods=['GET', 'POST'])
     app.add_url_rule('/api/pg/my/documents/<int:doc_id>', 'api_pg_my_document', api_document, methods=['POST', 'DELETE'])
     app.add_url_rule('/api/pg/my/documents/<int:doc_id>/file', 'api_pg_my_document_file', api_document_file,
