@@ -172,14 +172,10 @@ OVERVIEW = {
     'title': 'Your medical portfolio',
     'intro': 'One place for everything you do as a doctor: degrees, postings, exams, thesis, presentations, '
              'conferences and courses. Add things as they happen, and your CV builds itself from them.',
-    'why': ['Every job, fellowship, PG exit interview and licence application abroad asks for the same proof: what '
-            'you studied, where you worked, what you did and who can vouch for you.',
-            'Doctors who record things as they happen have a complete CV ready in minutes; doctors who wait spend '
-            'weeks hunting for dates, certificates and logbook numbers.',
-            'During PG it tracks your thesis, postings, presentations, teaching and CME, so nothing is forgotten by '
-            'final year.',
-            'The same portfolio works for India and abroad: if you later choose the UAE, UK, Australia or another '
-            'country, your CV and documents are already here.'],
+    'why': ['Every job, fellowship and licence asks for the same proof of your training.',
+            'Record things as they happen, and your CV is ready in minutes, not weeks.',
+            'During PG it keeps your thesis, postings, presentations and CME in one place.',
+            'Nothing gets lost: dates, certificates and logbook numbers stay with you.'],
     'how': ['Pick a section and add one entry. Start with Education and Clinical experience.',
             'Keep adding as things happen: a new posting, a conference, a course, a presentation.',
             'Open My CV: it is built from your entries, newest first, ready to download.'],
@@ -187,6 +183,7 @@ OVERVIEW = {
                'pg_residency': 'For doctors doing PG (MD / MS / DNB): thesis, postings, presentations and teaching.',
                'international': 'For doctors applying abroad: referees and document verification.'},
 }
+OVERVIEW_ABROAD = 'Going abroad later? Your CV and documents are already here.'
 SECTION_GUIDE = {
     'education': ('Your MBBS and any PG degree, diploma or fellowship, with college and years.',
                   'The first thing every employer, regulator and fellowship checks.',
@@ -679,9 +676,20 @@ def _progress(items, groups):
             'cv_ready': bool(items.get('education')) and bool(items.get('experience') or items.get('licences'))}
 
 
+def _overview():
+    """Overview text. The NEET PG side never mentions going abroad (founder rule during counselling); only
+    ?context=international adds the abroad line and the International group's description."""
+    o = dict(OVERVIEW, why=list(OVERVIEW['why']), groups=dict(OVERVIEW['groups']))
+    if request.args.get('context') == 'international':
+        o['why'].append(OVERVIEW_ABROAD)
+    else:
+        o['groups'].pop('international', None)
+    return o
+
+
 def _portfolio_out(conn, uid, items):
     groups = _groups(conn, uid, items)
-    return jsonify({'ok': True, 'sections': PORTFOLIO, 'groups': groups, 'items': items, 'overview': OVERVIEW,
+    return jsonify({'ok': True, 'sections': PORTFOLIO, 'groups': groups, 'items': items, 'overview': _overview(),
                     'progress': _progress(items, groups)})
 
 
