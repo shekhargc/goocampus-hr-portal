@@ -179,7 +179,7 @@
     <option value="no" {{ 'selected' if f_allot=='no' }}>Has rank — no seat</option>
     <option value="norank" {{ 'selected' if f_allot=='norank' }}>No rank on profile</option>
   </select>
-  <select name="qual" onchange="this.form.submit()" title="NEET-PG qualified = score {{ qualify_score }} or above{% if qual_cut %}; with no score, rank {{ '{:,}'.format(qual_cut) }} or better (result sheet){% endif %}">
+  <select name="qual" onchange="this.form.submit()" title="NEET-PG qualified = score {{ qualify_score }} or above; qualified under the revised cut-off (31 Dec 2026) = {{ revised_score }}–{{ qualify_score - 1 }}{% if qual_cut %}; with no score, rank {{ '{:,}'.format(qual_cut) }} or better (result sheet){% endif %}">
     <option value="">NEET qualified: any</option>
     {% for k, lbl in qual_options %}<option value="{{ k }}" {{ 'selected' if f_qual==k }}>{{ lbl }}</option>{% endfor %}
   </select>
@@ -215,8 +215,10 @@
       <td style="white-space:nowrap;">{% if u.neet_pg_rank %}Rank {{ '{:,}'.format(u.neet_pg_rank) }}{% else %}—{% endif %}
         {% if u.neet_pg_score %}<div class="pu-sub">Score {{ u.neet_pg_score|int }}</div>{% endif %}</td>
       <td style="white-space:nowrap;">{% if u.neet_pg_score and u.neet_pg_score >= qualify_score %}<span class="chip q-yes">✓ Qualified</span>
+        {% elif u.neet_pg_score and revised_score and u.neet_pg_score >= revised_score %}<span class="chip q-yes" style="background:#fef9c3;color:#854d0e;border-color:#fde68a;" title="Score {{ u.neet_pg_score|int }} — qualified under the revised cut-off ({{ revised_score }}, NBEMS notice 31 Dec 2026). Normal cut-off was {{ qualify_score }}.">✓ Qualified <small>(revised cut-off)</small></span>
         {% elif u.neet_pg_score and u.neet_pg_score > 0 %}<span class="chip q-no">Not qualified</span>
         {% elif u.neet_pg_rank and qual_cut and u.neet_pg_rank <= qual_cut %}<span class="chip q-yes" title="No score entered — rank {{ '{:,}'.format(u.neet_pg_rank) }} is within the qualifying rank ({{ '{:,}'.format(qual_cut) }}) on the result sheet">✓ Qualified <small>(by rank)</small></span>
+        {% elif u.neet_pg_rank and qual_cut and qual_rcut and u.neet_pg_rank <= qual_rcut %}<span class="chip q-yes" style="background:#fef9c3;color:#854d0e;border-color:#fde68a;" title="No score entered — rank {{ '{:,}'.format(u.neet_pg_rank) }} is within the revised qualifying rank ({{ '{:,}'.format(qual_rcut) }}, score {{ revised_score }}+) on the result sheet">✓ Qualified <small>(revised cut-off, by rank)</small></span>
         {% elif u.neet_pg_rank and qual_cut %}<span class="chip q-no" title="No score entered — rank is below the qualifying rank ({{ '{:,}'.format(qual_cut) }}) on the result sheet">Not qualified <small>(by rank)</small></span>
         {% else %}<span style="color:var(--gray-400);">—</span>{% endif %}</td>
       <td style="white-space:nowrap;">{% if u.allot_caps %}{% for c in u.allot_caps %}

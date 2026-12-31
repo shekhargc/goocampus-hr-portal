@@ -14,10 +14,13 @@ from flask import request, redirect, url_for, flash, render_template, session, s
 from core.auth import login_required
 from db import get_db
 
-SHOW = {'': 'Not qualified + no score/rank', 'no': 'Not qualified only', 'unknown': 'No score or rank only'}
+SHOW = {'': 'Below 262 + no score/rank', 'revised': 'Qualified under revised cut-off (226–261) only',
+        'no': 'Not qualified (below 226) only', 'unknown': 'No score or rank only'}
 ACTIVE = {'': 'Any activity', '7d': 'Active in the last 7 days', '30d': 'Active in the last 30 days',
           'idle30': 'Not active for 30+ days', 'never': 'Never logged in'}
 TYPES = {'doctors': 'All doctors (no team)', 'free': 'Free', 'paid': 'Paid', 'internal': 'Internal', 'all': 'Everyone incl. team'}
+
+_RCUT = {}   # revised cut-off rank for _extra (set by _rows)
 
 _ACT = """
   LEFT JOIN (SELECT user_id, MAX(created_at) AS last_login, COUNT(*) AS logins FROM pg_login_log
@@ -36,7 +39,7 @@ def _rows(conn, args):
     show, act, typ = args.get('show', ''), args.get('active', ''), args.get('type', 'doctors')
     q = (args.get('q') or '').strip()
     conds = ["COALESCE(u.is_blocked,0) = 0", f"NOT {ua._allotted_sql()}"]
-    conds.append(qs[show] if show in ('no', 'unknown') else f"({qs['no']} OR {qs['unknown']})")
+    conds.append(qs[show] if show in ('revised', 'no', 'unknown') else f"({qs['below_normal']} OR {qs['unknown']})")
     cat = f"({ua._category_case('u')})"
     params = []
     if typ in ('free', 'paid', 'internal'):
@@ -63,6 +66,7 @@ def _rows(conn, args):
            f"ORDER BY {last} DESC NULLS LAST, u.created_at DESC NULLS LAST, u.id DESC")
     rows = [dict(r) for r in conn.execute(sql, tuple(params)).fetchall()]
     cut = nq.cutoff_rank(conn)
+    _RCUT['r'] = nq.revised_cutoff_rank(conn)
     for r in rows:
         r.update(_extra(r, cut))
     return rows
@@ -79,8 +83,8 @@ def _m10(v):
 
 def _extra(r, cut):
     from pg_admin import neet_qualify as nq
-    st = nq.status(r.get('neet_pg_score') or 0, r.get('neet_pg_rank') or 0, cut)
-    qual = {'no': 'Not qualified', 'no_rank': 'Not qualified (by rank)'}.get(st, 'No score or rank')
+    st = nq.status(r.get('neet_pg_score') or 0, r.get('neet_pg_rank') or 0, cut, _RCUT.get('r'))
+    qual = nq.STATUS_TEXT.get(st, 'No score or rank') if st else 'No score or rank'
     la = r.get('last_active')
     what = ''
     if la:

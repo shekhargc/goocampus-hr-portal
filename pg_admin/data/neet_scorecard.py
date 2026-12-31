@@ -133,7 +133,8 @@ def not_qualified(conn, row):
     from pg_admin import neet_qualify as nq
     if _has_score(row.get('neet_pg_score')) and int(row.get('neet_pg_score')) <= 0:
         return True                       # 0 / negative score — below 262 by definition
-    st = nq.status(_num(row.get('neet_pg_score')), _num(row.get('neet_pg_rank')), nq.cutoff_rank(conn))
+    st = nq.status(_num(row.get('neet_pg_score')), _num(row.get('neet_pg_rank')), nq.cutoff_rank(conn),
+                   nq.revised_cutoff_rank(conn))
     return st in ('no', 'no_rank')
 
 

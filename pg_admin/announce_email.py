@@ -54,6 +54,30 @@ ANNOUNCEMENTS = {
                 'will be reduced. Keep your score and rank updated so you don\'t miss any offers if it happens — '
                 'we will tell you as soon as there is official news.',
     },
+    # founder 2026-12-31: NBEMS notice 31-12-2026 lowered the qualifying percentile by 10 (MoHFW letter 30.12.2026).
+    # Same group as the 3 Dec email (below 262 or no score/rank, no seat) — the follow-up that email promised.
+    'cutoff_revised_2026': {
+        'audience': 'nq_or_none_not_allotted',
+        'subject': 'NEET PG 2026 cut-off reduced by 10 percentile — update your score & rank now',
+        'title': 'NEET PG 2026 qualifying cut-off reduced by 10 percentile',
+        'preheader': 'Revised cut-off (out of 720): General/EWS 226, General PwBD 209, SC/ST/OBC 191. '
+                     'Update your profile so the GooCampus team can help you get a better seat.',
+        'lead': 'NBEMS has reduced the NEET PG 2026 qualifying percentile by <b>10 percentile for all categories</b> '
+                '(notice dated 31 December 2026). The revised cut-off scores (out of 720) are:',
+        'links': [],
+        'bullets': [
+            'General / EWS: <b>226</b> (40th percentile; earlier 262)',
+            'General PwBD: <b>209</b> (35th percentile; earlier 244)',
+            'SC / ST / OBC (including PwBD of SC/ST/OBC): <b>191</b> (30th percentile; earlier 226)',
+        ],
+        'after': 'If your score is at or above the revised cut-off for your category, you can now take part in '
+                 'NEET PG 2026 counselling. Please <b>log in to GooCampus and update your NEET PG score, All-India '
+                 'rank and speciality interests</b> — many profiles are still missing them. With an up-to-date '
+                 'profile the GooCampus team can guide you to a better seat allotment.',
+        'button': ('Log in & update my profile →', 'https://goocampus.in/dashboard/settings'),
+        'note': 'Need help? Call or WhatsApp Gagan from the GooCampus team on +91 90199 25848 from 1 January 2027. '
+                'Always confirm with the official NBEMS notice on natboard.edu.in.',
+    },
 }
 
 
@@ -82,6 +106,8 @@ def build_html(key, name=''):
         f'<p style="margin:0 0 10px;color:#0f172a;font-size:15px;">{greeting}</p>'
         f'<p style="margin:0 0 12px;color:#0f172a;font-size:16px;line-height:1.55;">{a["lead"]}</p>'
         f'<ul style="margin:0 0 14px;padding-left:20px;color:#334155;font-size:15px;line-height:1.6;">{links}</ul>'
+        + (f'<p style="margin:0 0 14px;color:#0f172a;font-size:15px;line-height:1.55;">{a["after"]}</p>'
+           if a.get('after') else '')          # fixed, founder-approved HTML
         + brand_button(*a['button'])
         + brand_callout(escape(a['note']), color="#FFF7ED", border="#FED7AA", tcolor="#9A3412")
         + '<p style="margin:16px 0 0;color:#334155;font-size:14px;">— Team GooCampus</p>')
@@ -100,7 +126,7 @@ def _audience_ids(conn, audience):
         from pg_admin.routes.users_admin import _allotted_sql
         qs = nq.qual_sql(conn)
         return {r['id'] for r in conn.execute(
-            f"SELECT u.id FROM pg_users u WHERE COALESCE(u.is_blocked,0) = 0 AND ({qs['no']} OR {qs['unknown']}) "
+            f"SELECT u.id FROM pg_users u WHERE COALESCE(u.is_blocked,0) = 0 AND ({qs['below_normal']} OR {qs['unknown']}) "
             f"AND NOT {_allotted_sql('u')}").fetchall()}
     raise ValueError('unknown audience')
 
