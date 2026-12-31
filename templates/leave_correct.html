@@ -1,0 +1,121 @@
+{% extends "hr_sidebar_base.html" %}
+
+{% block title %}Correct Leave - GooCampus HR Portal{% endblock %}
+
+{% block section_content %}
+<div class="page-header">
+    <h1>Correct Approved Leave</h1>
+    <p>Fix the dates, or full day / half day, of a leave that is already approved, even if the dates have passed.</p>
+</div>
+
+<div class="card" style="border-left: 4px solid #3B82F6; margin-bottom: 1.5rem;">
+    <h2 class="card-title" style="font-size: 1rem; color: var(--navy);">{{ emp.name }}{% if emp.emp_code %} ({{ emp.emp_code }}){% endif %}: approved now</h2>
+    <p style="margin-top: 0.5rem; color: var(--navy); font-weight: 600;">
+        {{ old_total|round(1) }} day(s) of {{ leave.leave_type }} leave:
+        {% for d, p in old_days.items() %}{{ d|format_date }}{% if p == 'first_half' %} (first half){% elif p == 'second_half' %} (second half){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
+    </p>
+    {% for ym, st in payroll.items() if st != 'draft' %}
+    <p style="margin-top: 0.75rem; background: #FEF3C7; border: 1px solid #FDE68A; border-radius: 6px; padding: 8px 12px; color: #92400E; font-size: 0.88rem;">
+        Payroll for {{ '%02d'|format(ym[1]) }}/{{ ym[0] }} is already {{ st }}. You can still correct the leave, but the payslip changes only if you re-open that payroll and recalculate.
+    </p>
+    {% endfor %}
+</div>
+
+<div class="card">
+    <h2 class="card-title" style="color: var(--navy);">What it should be</h2>
+    <form method="POST" style="margin-top: 1rem;" id="correctForm">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1rem; max-width: 620px;">
+            <div class="form-group">
+                <label class="form-label" for="from_date">From Date</label>
+                <input type="date" name="from_date" id="from_date" class="form-control" required value="{{ from_date }}">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="to_date">To Date</label>
+                <input type="date" name="to_date" id="to_date" class="form-control" required value="{{ to_date }}">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="leave_type">Leave Type</label>
+                <select name="leave_type" id="leave_type" class="form-control" required>
+                    {% for v in ['casual', 'sick', 'annual'] %}
+                    <option value="{{ v }}" {% if leave_type == v %}selected{% endif %}>{{ v|capitalize }} Leave</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="form-group" style="max-width: 620px;">
+            <label class="form-label">Each day</label>
+            <div id="dayList" style="border: 1px solid var(--gray-200); border-radius: 8px;"></div>
+            <p id="dayTotal" style="margin-top: 0.5rem; font-weight: 600; color: var(--navy);"></p>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="why">Why is it being corrected? <span style="color: var(--danger);">*</span></label>
+            <textarea name="why" id="why" class="form-control" rows="2" required style="max-width: 620px;" placeholder="e.g. Wrong dates were entered by mistake">{{ why }}</textarea>
+            <small style="color: var(--gray-500);">{{ emp.name }} will see this. The old entry is kept in the history as Modified.</small>
+        </div>
+
+        <div style="margin-top: 1.5rem; display: flex; gap: 1rem;">
+            <button type="submit" class="button button-primary">Save correction</button>
+            <a href="/admin/leave-applications" class="button" style="background: var(--gray-200); color: var(--navy);">Back</a>
+        </div>
+    </form>
+</div>
+
+<script>
+(function () {
+    const HOLIDAYS = new Set({{ holidays|tojson }});
+    const choice = {{ chosen|tojson }};   // date -> full / first_half / second_half / none
+    const OPTIONS = [['full', 'Full day'], ['first_half', 'First half'], ['second_half', 'Second half'], ['none', 'Not on leave']];
+    const MAX_DAYS = 92;
+    const from = document.getElementById('from_date'), to = document.getElementById('to_date');
+    const list = document.getElementById('dayList'), total = document.getElementById('dayTotal');
+
+    function parse(v) { const p = (v || '').split('-').map(Number); return p.length === 3 && p[0] > 2000 ? new Date(Date.UTC(p[0], p[1] - 1, p[2])) : null; }
+
+    function count() {
+        let n = 0;
+        list.querySelectorAll('select').forEach(s => { n += s.value === 'full' ? 1 : (s.value === 'none' ? 0 : 0.5); });
+        total.textContent = n + ' day(s) of leave after the correction';
+    }
+
+    function build() {
+        list.innerHTML = '';
+        const a = parse(from.value), b = parse(to.value);
+        if (!a || !b || b < a || (b - a) / 864e5 > MAX_DAYS) {
+            total.textContent = 'Choose a From date and a To date on or after it.';
+            return;
+        }
+        for (let d = a; d <= b; d = new Date(d.getTime() + 864e5)) {
+            const iso = d.toISOString().slice(0, 10), wd = d.getUTCDay();
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:8px 12px;border-bottom:1px solid var(--gray-100);';
+            const name = document.createElement('span');
+            name.textContent = d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+            row.appendChild(name);
+            if (wd === 0 || wd === 6 || HOLIDAYS.has(iso)) {
+                const off = document.createElement('span');
+                off.style.cssText = 'color:var(--gray-400);font-size:0.85rem;';
+                off.textContent = HOLIDAYS.has(iso) ? 'Holiday, not counted' : 'Weekend, not counted';
+                row.appendChild(off);
+            } else {
+                const s = document.createElement('select');
+                s.name = 'day_' + iso;
+                s.className = 'form-control';
+                s.style.maxWidth = '180px';
+                s.setAttribute('aria-label', name.textContent);
+                OPTIONS.forEach(([v, t]) => s.add(new Option(t, v)));
+                s.value = choice[iso] || 'full';
+                s.addEventListener('change', () => { choice[iso] = s.value; count(); });
+                row.appendChild(s);
+            }
+            list.appendChild(row);
+        }
+        count();
+    }
+    from.addEventListener('change', build);
+    to.addEventListener('change', build);
+    build();
+})();
+</script>
+{% endblock %}

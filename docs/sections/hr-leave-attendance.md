@@ -25,7 +25,7 @@ The financial year (FY) is **April → March** for everything here.
 | Employee | `/leave-info`, `/apply-leave`, `/apply-late-leave` (backdate up to 45 days), `/my-applications`, `/my-leave-report`, `/reports/monthly`, `/reports/quarterly`, `/reports/annual` |
 | Manager | `/team-applications`, `/approvals`, `/reports/team` |
 | HR / admin | `/admin/leave-applications` (Upcoming month-grouped / Past tabs), `/admin/pending-approvals`, `/admin/add-leave`, `/admin/bulk-leave`, `/admin/employee-leave-report`, `/admin/monthly-report` (+ download), `/admin/quarterly-report`, `/admin/annual-report` |
-| Actions | `/approve/<id>`, `/reject/<id>`, `/admin/approve-leave/<id>`, `/admin/reject-leave/<id>`, `/modify-leave/<id>`, `/edit-leave/<id>` (admin), `/cancel-leave/<id>`, `/request-cancel-leave/<id>`, `/decline-cancel-request/<id>`, `/retrieve-leave/<id>` |
+| Actions | `/approve/<id>`, `/reject/<id>`, `/admin/approve-leave/<id>`, `/admin/reject-leave/<id>`, `/modify-leave/<id>`, `/edit-leave/<id>` (admin), `/cancel-leave/<id>`, `/request-cancel-leave/<id>`, `/decline-cancel-request/<id>`, `/retrieve-leave/<id>`, `/admin/correct-leave/<id>` (admin, `routes/leave_correct.py`) |
 
 ### Flow
 ```mermaid
@@ -48,6 +48,12 @@ someone with no reporting manager can only be approved by an admin.
 owner's reporting manager. Modify/reschedule makes the leave **pending** again. **Past** leave can only
 be **cancelled**, and only by a manager/admin. The employee instead **requests** cancellation (reason
 required); the leave keeps counting until the manager approves the request.
+
+**Correcting an approved leave, past dates included** (`/admin/correct-leave/<id>`, since 31 Dec 2026):
+`is_admin` only, never your own leave. Pick From / To and set each working day to full / first half /
+second half / not on leave. The old rows become `modified` (kept as history, no longer counted) and the
+corrected days are saved as new approved rows. Reports update at once; a **draft** payroll needs
+**Recalculate**, a finalised / released one must be re-opened first.
 
 A **cancelled** leave no longer blocks applying again on the same dates (since 13 Aug 2026).
 
@@ -213,3 +219,4 @@ effect (to verify).
 - **2026-11-12** Payroll & Payslips (see [payroll](payroll.md)); employees can self-fill PF/UAN once on `/profile`.
 - **2026-11-30** Exit date drives leave report / attendance / payroll; exit month and whole-month leave = no balance adjustment.
 - **2026-12-16** WFH counts only working days (form, calendar, dashboard).
+- **2026-12-31** Admin can correct an approved leave (dates, full / half day), past dates included.
