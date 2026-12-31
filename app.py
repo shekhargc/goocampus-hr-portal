@@ -56594,6 +56594,10 @@ register_hr_payroll(app)
 from routes.hr_payroll_import import register_hr_payroll_import
 register_hr_payroll_import(app)
 
+# Admin: correct an approved leave (dates / half day), past dates included (2026-12-31)
+from routes.leave_correct import register_leave_correct
+register_leave_correct(app)
+
 # System Health dashboard — /admin/health (admin only): live green/amber/red
 # board for portal + goocampus.in + jobs site + email/WhatsApp/OTP/storage.
 from routes.health import register_health
