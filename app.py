@@ -13610,13 +13610,15 @@ def hr_attendance_calendar():
                 dn = _dom(r['leave_date'])
                 if dn:
                     days[dn] = {'code': 'applied', 'label': 'Applied leave', 'extra': (r['leave_type'] or '').capitalize()}
-            for r in conn.execute("SELECT leave_date, leave_type, status FROM leave_records "
+            for r in conn.execute("SELECT leave_date, leave_type, status, day_portion FROM leave_records "
                                   "WHERE employee_id = ? AND leave_date BETWEEN ? AND ? "
                                   "AND LOWER(COALESCE(status,''))='approved' ORDER BY id",
                                   (emp_id, first, last)).fetchall():
                 dn = _dom(r['leave_date'])
                 if dn:
-                    days[dn] = {'code': 'leave', 'label': 'On leave', 'extra': (r['leave_type'] or '').capitalize()}
+                    _half = {'first_half': ' (first half)', 'second_half': ' (second half)'}.get(r['day_portion'], '')
+                    days[dn] = {'code': 'leave', 'label': 'Half-day leave' if _half else 'On leave',
+                                'extra': (r['leave_type'] or '').capitalize() + _half}
         except Exception as e:
             logging.error(f"hr_attendance_calendar: {e}")
             try: conn.rollback()
