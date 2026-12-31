@@ -165,7 +165,11 @@ _PROF_FILTERS = {       # key → (label, SQL). 'Incomplete' = domicile state (n
 # NEET-PG qualifying score (founder 2026-11-09): 262 and above = qualified, below = not qualified.
 # No score entered → the rank decides vs the result sheet's cut-off rank (2026-11-10; pg_admin/neet_qualify.py).
 NEET_QUALIFY_SCORE = 262
-_QUAL_LABELS = {'yes': 'Qualified (262+ / rank)', 'no': 'Not qualified', 'unknown': 'No score or rank'}
+from pg_admin import neet_qualify as _nq_mod   # revised cut-off score for the list column
+# 2026-12-31: + 'revised' = 226-261, qualified under the revised cut-off (NBEMS 31-12-2026); 'no' = below 226.
+_QUAL_LABELS = {'yes': 'Qualified (262+ / rank)', 'revised': 'Qualified under revised cut-off (226–261)',
+                'no': 'Not qualified (below 226)', 'below_normal': 'Below 262 (revised + not qualified)',
+                'unknown': 'No score or rank'}
 
 
 @login_required
@@ -191,6 +195,7 @@ def users_admin():
     conn = get_db()
     users, plans, tab_counts, states = [], [], {}, []
     qual_cut = None
+    qual_rcut = None
     allot_summary = []
     allot_overall = {}
     stats = {'total': 0, 'team': 0, 'internal': 0, 'paid': 0, 'free': 0,
@@ -255,6 +260,7 @@ def users_admin():
             conds.append(_PROF_FILTERS[f_prof][1])
         from pg_admin import neet_qualify as _nq
         qual_cut = _nq.cutoff_rank(conn)
+        qual_rcut = _nq.revised_cutoff_rank(conn)
         if f_qual in _QUAL_LABELS:
             conds.append(_nq.qual_sql(conn)[f_qual])
         allot_summary = []
@@ -453,7 +459,7 @@ def users_admin():
                            f_prof=f_prof, prof_options=[(k, v[0]) for k, v in _PROF_FILTERS.items()],
                            f_allot=f_allot, allot_summary=allot_summary, allot_overall=allot_overall,
                            f_qual=f_qual, qual_options=list(_QUAL_LABELS.items()),
-                           qualify_score=NEET_QUALIFY_SCORE, qual_cut=qual_cut,
+                           qualify_score=NEET_QUALIFY_SCORE, qual_cut=qual_cut, qual_rcut=qual_rcut, revised_score=_nq_mod.REVISED_SCORE,
                            page=page, total_pages=total_pages, page_offset=(page - 1) * _PER_PAGE,
                            active_section='goocampus_in')
 

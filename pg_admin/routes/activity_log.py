@@ -61,6 +61,9 @@ def _what(r):
     return {'login': 'Logged in', 'signup': 'Signed up (first login)', 'logout': 'Logged out'}[k], '', ''
 
 
+_RCUT = {}   # revised cut-off rank, set by _query for _qual_text
+
+
 def _query(conn, args, limit):
     from pg_admin.routes import users_admin as ua
     from pg_admin import neet_qualify as nq
@@ -81,7 +84,7 @@ def _query(conn, args, limit):
         conds.append(nq.qual_sql(conn)[qual])
     elif qual == 'nq_or_none':          # the email audience: not qualified OR no score and no rank
         qs = nq.qual_sql(conn)
-        conds.append(f"({qs['no']} OR {qs['unknown']})")
+        conds.append(f"({qs['below_normal']} OR {qs['unknown']})")
     if allot in ('yes', 'no'):
         has = ua._allotted_sql()
         conds.append(has if allot == 'yes' else f"NOT {has}")
@@ -97,14 +100,14 @@ def _query(conn, args, limit):
                f"{where} ORDER BY x.user_id, x.at DESC) t ORDER BY t.at DESC LIMIT {int(limit)}")
     else:
         sql = f"SELECT {cols} FROM {_EVENTS} JOIN pg_users u ON u.id = x.user_id{where} ORDER BY x.at DESC LIMIT {int(limit)}"
+    _RCUT['r'] = nq.revised_cutoff_rank(conn)
     return [dict(r) for r in conn.execute(sql, tuple(params)).fetchall()], nq.cutoff_rank(conn)
 
 
 def _qual_text(r, cut):
     from pg_admin import neet_qualify as nq
-    st = nq.status(r.get('neet_pg_score') or 0, r.get('neet_pg_rank') or 0, cut)
-    return {'yes': 'Qualified', 'yes_rank': 'Qualified (by rank)', 'no': 'Not qualified',
-            'no_rank': 'Not qualified (by rank)'}.get(st, 'No score or rank')
+    st = nq.status(r.get('neet_pg_score') or 0, r.get('neet_pg_rank') or 0, cut, _RCUT.get('r'))
+    return nq.STATUS_TEXT.get(st, 'No score or rank')
 
 
 @login_required
@@ -136,7 +139,7 @@ def activity_log():
             f'<option value="{k}"{" selected" if k == cur else ""}>{escape(v)}</option>' for k, v in choices.items())
         return f'<select name="{name}" onchange="this.form.submit()">{o}</select>'
     from pg_admin.routes.users_admin import _QUAL_LABELS
-    quals = dict(_QUAL_LABELS); quals['nq_or_none'] = 'Not qualified + no score/rank'
+    quals = dict(_QUAL_LABELS); quals['nq_or_none'] = 'Below 262 (revised + not qualified) + no score/rank'
     win = args.get('win', '7d')
     form = (f'<form method="get" class="f">{opt("kind", KINDS, args.get("kind", ""), "Everything")}'
             f'<select name="win" onchange="this.form.submit()">' + ''.join(
