@@ -77,6 +77,11 @@ def _link_news(conn, f, where, params):
     """news_id in f (API only) → the posted news this dated step comes from; the website lists a round's linked news
     as its official notices. Only a news post that exists is linked."""
     nid = str(f.get('news_id') or '').strip()
+    if nid.lower() == 'none':
+        # clear a wrong link (2027-01-01: the fetcher re-dated Kerala 67 / Telangana 122 October rows for the new
+        # January windows; restored to October, they still linked to the January posts 735 / 741)
+        conn.execute(f"UPDATE pg_counselling_events SET news_id = NULL WHERE {where}", tuple(params))
+        return
     if nid.isdigit() and conn.execute("SELECT 1 FROM pg_news WHERE id = ?", (int(nid),)).fetchone():
         conn.execute(f"UPDATE pg_counselling_events SET news_id = ? WHERE {where}", (int(nid),) + tuple(params))
 
