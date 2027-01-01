@@ -856,6 +856,13 @@ def counselling_status(conn, code, today=None, headings=None):
         more = f" · {hold['label'].lower()} on hold" + (f" ({hold['hold_reason']})" if hold['hold_reason'] else '')
         if len(headline + more) <= 90:
             headline += more
+    elif hold and (current or nxt) and rorder.get((current or nxt)['round'] or '', 50) < rorder.get(hold['round'] or '', 50):
+        # an EARLIER round is open / next while a LATER one is on hold — lead with what doctors can act on now and add
+        # the held round after (MCC 1 Jan 2027: Round 3 registration open 1–6 Jan read "Stray counselling round on
+        # hold" because Notice 16 still held the Stray round)
+        more = f" · {hold['round'] + ' ' if hold['round'] else ''}on hold"
+        if len(headline + more) <= 90:
+            headline += more
     elif hold:
         rest = next((j for j in flat if j['round'] == hold['round'] and j['status'] in ('live', 'upcoming')
                      and not j['on_hold'] and j.get('subject_to_hold')), None)
