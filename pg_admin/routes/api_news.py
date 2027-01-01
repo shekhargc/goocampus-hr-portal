@@ -791,7 +791,10 @@ def counselling_status(conn, code, today=None, headings=None):
     # (Tripura R3, 2026-12-15: result held "new date awaited" while registration ran till 20 Dec read "on hold")
     live = [i for i in flat if i['status'] == 'live' and not i['on_hold']]
     nxt = next((i for i in flat if i['status'] == 'upcoming' and not i['on_hold']), None)
-    current = live[0] if live else None
+    # a real open step (registration closes 6 Jan) beats the whole-round window line ("Round 3 (AIQ)" 1–16 Jan) —
+    # MCC 1 Jan 2027 read "Counselling round open — closes 16 Jan"
+    _steps = [i for i in live if i['step'] != 'round_window']
+    current = (_steps or live)[0] if live else None
     # stage keeps its old meaning (first live, else first upcoming step, held or not) for the website strip
     stage = current or nxt or next((i for i in flat if i['status'] == 'live'), None) or next(
         (i for i in flat if i['status'] == 'upcoming'), None)
